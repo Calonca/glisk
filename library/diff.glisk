@@ -1,25 +1,27 @@
 -- The changes of a commit or a range in a repository, as a diff viewer shows them. Small: the
--- files changed, with their counts; a click opens it full screen, at that file: file bars,
--- hunks, line numbers, tinted added and removed lines, all files or one, side by side, wrap,
--- laid out as diff-js (files on the left). Use it to show what a commit or a branch changes.
+-- files changed, with their counts; a click opens it full screen at that file, where the host
+-- reads the diff itself, a file at a time (`diff`): files on the left, hunks, line numbers,
+-- tinted added and removed lines, all files or one, side by side, wrap. Use it to show what a
+-- commit or a branch changes.
+state file = ""
 column gap=8
   if full
     text $range class=code clip
-    use "diff-view"
+    diff dir=$dir range=$range file=file files=$stat.files fill
   else
     row gap=8
       text $range class=code clip fill
-      text "1 file" if len($diff.files) == 1 else "{len($diff.files)} files" class=subheadline muted flex-shrink=0
-      text "+{$diff.added}" class=code_small good
-      text "−{$diff.removed}" class=code_small bad
-    if len($diff.files) == 0
+      text "1 file" if len($stat.files) == 1 else "{len($stat.files)} files" class=subheadline muted flex-shrink=0
+      text "+{$stat.added}" class=code_small good
+      text "−{$stat.removed}" class=code_small bad
+    if len($stat.files) == 0
       text "No changes." class=body muted
-    if len($diff.files) > 0
+    if len($stat.files) > 0
       column border-width=1 border-color="border" border-radius=10 padding-top=4 padding-bottom=4
-        list f in $diff.files height=160 on_click: set stop = f.stop expand
+        list f in $stat.files height=160 on_click: set file = f.path expand
           row gap=8
             text f.status mono strong good if f.status == "A" bad if f.status == "D" accent if f.status == "R" warn if f.status == "M" width=10
             text f.path mono fill clip
-            text "−{f.removed}" mono bad
-            text "+{f.added}" mono good
+            text "bin" if f.binary else "−{f.removed}" mono bad
+            text "" if f.binary else "+{f.added}" mono good
       button "Open" on_click: expand

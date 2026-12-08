@@ -72,7 +72,7 @@ fn want(n: &Node) -> Option<usize> {
         Shown::Text { wrap: true, .. } => None,
         Shown::Text { text, .. } => Some(width(text)),
         Shown::Image { path: p, .. } => Some(width(&image_label(p))),
-        Shown::Bar { .. } | Shown::Canvas { .. } | Shown::Shape { .. } => None,
+        Shown::Bar { .. } | Shown::Canvas { .. } | Shown::Shape { .. } | Shown::Diff { .. } => None,
         Shown::Chart { values, .. } => Some(values.len().max(1)),
         Shown::Button { label, click, .. } => Some(width(&button_label(label, click)) + 2),
         Shown::Toggle { label, .. } => Some(width(label) + 4),
@@ -280,6 +280,21 @@ fn block(n: &Node, w: usize, color: bool) -> Vec<String> {
             one(format!("▧ drawing, {} shapes{}{}", n.kids.len(), if labels.is_empty() { "" } else { ": " }, labels.join(", ")))
         }
         Shown::Shape { .. } => Vec::new(),
+        // a diff without git: what it compares, then its files as given, aligned
+        Shown::Diff { attrs } => {
+            let mut out = vec![paint(fit(&crate::diff::shown_summary(attrs), w), n, color)];
+            let files = attrs.iter().find(|a| a.0 == "files").map(|a| crate::diff::stat_files(&a.1)).unwrap_or_default();
+            let counts: Vec<String> = files.iter().map(|f| if f.5 { "binary".to_string() } else { format!("+{} −{}", crate::json::fmt_num(f.3), crate::json::fmt_num(f.4)) }).collect();
+            let cw = counts.iter().map(|c| width(c)).max().unwrap_or(0);
+            for (f, c) in files.iter().zip(&counts) {
+                let name = if f.2.is_empty() { f.1.clone() } else { format!("{} → {}", f.2, f.1) };
+                let room = w.saturating_sub(width(&f.0) + cw + 4);
+                let name = fit(&name, room);
+                let pad = room.saturating_sub(width(&name));
+                out.push(paint(fit(&format!("{}  {name}{}  {}{c}", f.0, " ".repeat(pad), " ".repeat(cw - width(c))), w), n, color));
+            }
+            out
+        }
         Shown::Image { path: p, .. } => one(image_label(p)),
         Shown::Bar { value, max, .. } => {
             let frac = if *max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };

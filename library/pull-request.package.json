@@ -30,17 +30,6 @@
   },
   "later": {
    "answer": true
-  },
-  "show": {
-   "cwd": "{dir}",
-   "into": "diff",
-   "read": "diff",
-   "run": [
-    "git",
-    "diff",
-    "--patch",
-    "-M"
-   ]
   }
  },
  "every": 60,
@@ -99,27 +88,6 @@
     "{remote}/{base}..{branch}"
    ]
   },
-  "diff": {
-   "cwd": "{dir}",
-   "or": {
-    "added": 0,
-    "files": [],
-    "longest": 0,
-    "removed": 0,
-    "rows": [],
-    "split": [],
-    "stops": [],
-    "tree": []
-   },
-   "read": "diff",
-   "run": [
-    "git",
-    "diff",
-    "--patch",
-    "-M",
-    "{remote}/{base}...{branch}"
-   ]
-  },
   "graph": {
    "cwd": "{dir}",
    "or": [],
@@ -151,6 +119,26 @@
     "--verify",
     "--quiet",
     "refs/remotes/{remote}/{branch}^{{commit}}"
+   ]
+  },
+  "stat": {
+   "cwd": "{dir}",
+   "or": {
+    "added": 0,
+    "files": [],
+    "removed": 0
+   },
+   "read": "diff-stat",
+   "run": [
+    "git",
+    "diff",
+    "--raw",
+    "--numstat",
+    "-M",
+    "-z",
+    "--end-of-options",
+    "{remote}/{base}...{branch}",
+    "--"
    ]
   }
  }

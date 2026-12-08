@@ -285,6 +285,9 @@ pub enum Read {
     Columns(Vec<(String, bool)>),
     /// A unified diff made into files and rows: [`crate::diff`].
     Diff,
+    /// `git diff --raw --numstat -M -z` made into the diff's files and their counts, without
+    /// their lines: [`crate::diff::parse_stat`].
+    DiffStat,
     /// JSON lines: a list of values, one per line (blank lines skipped; a line that is not JSON
     /// becomes `{"error", "line"}`, so one bad line does not lose the rest).
     Jsonl,
@@ -389,6 +392,7 @@ fn command(v: &Value, what: &str) -> Result<Command, String> {
         Some(Some("text")) => Read::Text,
         Some(Some("lines")) => Read::Lines,
         Some(Some("diff")) => Read::Diff,
+        Some(Some("diff-stat")) => Read::DiffStat,
         Some(Some("jsonl")) => Read::Jsonl,
         Some(Some("paths")) => Read::Paths,
         Some(Some("images")) => Read::Images,
@@ -413,7 +417,7 @@ fn command(v: &Value, what: &str) -> Result<Command, String> {
             }
             Read::Columns(out)
         }
-        _ => return Err(format!("{what}.read is json, jsonl, text, lines, columns, diff or paths")),
+        _ => return Err(format!("{what}.read is json, jsonl, text, lines, columns, diff, diff-stat or paths")),
     };
     if m.contains_key("columns") && !matches!(read, Read::Columns(_)) {
         return Err(format!("{what}: \"columns\" goes with \"read\": \"columns\""));
@@ -437,6 +441,7 @@ fn command_value(c: &Command) -> Value {
         Read::Text => p.push(("read", Value::s("text"))),
         Read::Lines => p.push(("read", Value::s("lines"))),
         Read::Diff => p.push(("read", Value::s("diff"))),
+        Read::DiffStat => p.push(("read", Value::s("diff-stat"))),
         Read::Jsonl => p.push(("read", Value::s("jsonl"))),
         Read::Paths => p.push(("read", Value::s("paths"))),
         Read::Images => p.push(("read", Value::s("images"))),
@@ -544,6 +549,7 @@ impl Command {
             Read::Text => Ok(Value::s(text.strip_suffix('\n').unwrap_or(&text))),
             Read::Lines => Ok(Value::List(lines().into_iter().map(Value::s).collect())),
             Read::Diff => Ok(crate::diff::parse(&text)),
+            Read::DiffStat => Ok(crate::diff::parse_stat(&text)),
             Read::Paths => Ok(nest_paths(&text)),
             // a relative path is the command's (its `cwd`, else where glisk runs)
             Read::Images => Ok(Value::List(
@@ -843,6 +849,7 @@ impl Package {
                 Read::Text => format!("{s} (text)"),
                 Read::Lines => format!("{s} (lines)"),
                 Read::Diff => format!("{s} (a diff)"),
+                Read::DiffStat => format!("{s} (a diff's files)"),
                 Read::Jsonl => format!("{s} (JSON lines)"),
                 Read::Paths => format!("{s} (paths)"),
                 Read::Images => format!("{s} (images)"),

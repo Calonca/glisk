@@ -316,6 +316,14 @@ column gap=10 padding=4
             out.push(("css attributes".to_string(), css_src.to_string(), json(css_data).unwrap(), json(state).unwrap(), Env { now, full: false, width, height: None }));
         }
     }
+    // a diff: only the values it was given (the host reads git), its hints, a fill
+    let diff_src = "state picked = -1\nstate f = \"\"\ncolumn gap=6\n  text \"review\"\n  key \",\" \"previous\" set picked = picked + 1\n  diff dir=$dir range=(\"main...topic\" if picked == -1 else \"{$commits[picked]}^!\") file=f files=($files if picked == -1 else []) side=$side all=(picked > 0) fill\n  if picked > 0\n    diff dir=\"~/x\" base=\"main\" height=200\n";
+    let diff_data = r#"{"dir":"/r","side":true,"commits":["abc1","def2"],"files":[{"path":"a.rs","old_path":"","status":"M","added":2,"removed":1,"binary":false}]}"#;
+    for state in ["{}", r#"{"picked":0}"#, r#"{"picked":1,"f":"a.rs"}"#] {
+        for (full, height) in [(false, None), (true, Some(600.0))] {
+            out.push(("diff element".to_string(), diff_src.to_string(), json(diff_data).unwrap(), json(state).unwrap(), Env { now, full, width: Some(800.0), height }));
+        }
+    }
     // a chat's list kept at its end, with the state saying so and a negative `at` (the last row)
     let chat_src = "state atend = true\nstate jump = -1\ncolumn gap=6\n  text \"at the end\" if atend else \"scrolled up\"\n  list m, i in $msgs follow height=120 scroll-to=jump on_scroll: set atend = ev.at_end\n    text \"{i}: {m}\"\n  if not atend\n    button \"New messages\" on_click: set jump = jump - 1\n";
     let chat_data = r#"{"msgs":["frost tonight","cover the beds","done","thanks","rain tomorrow","no watering"]}"#;

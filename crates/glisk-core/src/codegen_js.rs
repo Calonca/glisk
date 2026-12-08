@@ -243,6 +243,7 @@ fn exprs_of(e: &Elem, layout: bool) -> Vec<&Expr> {
             if !layout { cl(click, &mut out); }
         }
         Kind::Let { value, .. } => out.push(value),
+        Kind::Diff { args } => out.extend(args.iter().map(|a| &a.1)),
         Kind::Row | Kind::Column | Kind::Stack | Kind::Canvas | Kind::Dot | Kind::Use(_) => {}
     }
     let p = &e.props;
@@ -897,6 +898,19 @@ impl Gen {
                 }
                 if p.in_row {
                     code.push_str(&format!("  {n}.row = true;\n"));
+                }
+            }
+            Kind::Diff { args } => {
+                code.push_str(&format!("  const {n} = {{ k: \"diff\" }};\n"));
+                for name in crate::syntax::DIFF_ATTRS {
+                    let Some((_, x)) = args.iter().find(|a| a.0 == name) else { continue };
+                    let x = self.ex(x);
+                    let v = match name {
+                        "files" => format!("lst({x})"),
+                        "side" | "wrap" | "all" => format!("truthy({x})"),
+                        _ => format!("display({x})"),
+                    };
+                    code.push_str(&format!("  {n}.{name} = {v};\n"));
                 }
             }
             Kind::Shape { shape, args, click } => {

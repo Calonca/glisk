@@ -310,6 +310,8 @@ fn intrinsic_content(n: &Node) -> (f64, bool) {
         Shown::Column { .. } => n.kids.iter().map(intrinsic).fold((0.0, false), |(w, f), (kw, kf)| (w.max(kw), f || kf)),
         Shown::Stack => n.kids.first().map_or((0.0, false), intrinsic),
         Shown::Canvas { .. } | Shown::Shape { .. } => (0.0, false),
+        // a diff spans its column (its own panes, scrolled)
+        Shown::Diff { .. } => (320.0, true),
         // a row that scrolls sideways spans its column, as a list does
         Shown::Row { wrap: false, .. } if n.words.scrolls => (BAR_MIN, true),
         Shown::Row { gap, wrap } => {
@@ -413,6 +415,7 @@ fn describe(n: &Node) -> String {
         Shown::Row { .. } | Shown::Column { .. } | Shown::Stack => String::new(),
         Shown::Canvas { pan, .. } => format!("{}×{}, {} shapes{}", crate::bind::short(n.width.unwrap_or(0.0)), crate::bind::short(n.height.unwrap_or(0.0)), n.kids.len(), if *pan { ", pans" } else { "" }),
         Shown::Shape { geo, click: c, .. } => format!("{}{}", geo.iter().map(|(k, v)| format!("{k} {}", v.to_json())).collect::<Vec<_>>().join(" "), click(c)),
+        Shown::Diff { attrs } => cut(&crate::diff::shown_summary(attrs)),
     }
 }
 
@@ -614,6 +617,9 @@ fn place_content(n: &Node, x: f64, y: f64, w: f64, depth: usize, l: &mut Layout)
         }
         Shown::Canvas { .. } => canvas_height(n, w),
         Shown::Shape { .. } => 0.0,
+        // the room left in its column (full screen), else its height (320 px without)
+        Shown::Diff { .. } if (n.fills() || n.height.is_none()) && l.screen_h.is_finite() => (l.screen_h - y).max(200.0).floor(),
+        Shown::Diff { .. } => n.height.unwrap_or(320.0),
         Shown::Text { text, wrap: true } => line_height(n) * wrapped_lines(text, n, w) as f64,
         Shown::Text { text: s, .. } => {
             let need = text_width(s, n);
@@ -785,6 +791,8 @@ fn open_list(n: &Node) -> bool {
         Shown::Canvas { row: false, .. } if n.fills() => true,
         // and so does a panned picture that fills
         Shown::Image { pan: true, .. } if n.fills() => true,
+        // a diff scrolls on its own, as a list without `height` does
+        Shown::Diff { .. } => n.fills() || n.height.is_none(),
         _ => n.kids.iter().any(open_list),
     }
 }

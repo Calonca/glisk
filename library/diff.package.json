@@ -8,25 +8,24 @@
     }
   },
   "run": {
-    "diff": {
+    "stat": {
       "cwd": "{dir}",
       "or": {
         "added": 0,
         "files": [],
-        "longest": 0,
-        "removed": 0,
-        "rows": [],
-        "split": [],
-        "stops": [],
-        "tree": []
+        "removed": 0
       },
-      "read": "diff",
+      "read": "diff-stat",
       "run": [
         "git",
         "diff",
-        "--patch",
+        "--raw",
+        "--numstat",
         "-M",
-        "{range}"
+        "-z",
+        "--end-of-options",
+        "{range}",
+        "--"
       ]
     }
   }

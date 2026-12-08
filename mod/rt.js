@@ -2,7 +2,7 @@
 // written out in it. A compiled widget's `bind` gives the tree bind.js gives for its IR.
 // It imports nothing: the binder's helpers (and the IR binder bind.js re-exports) live here.
 
-export const IR_VERSION = 35;
+export const IR_VERSION = 36;
 
 // ---------------------------------------------------------------- values
 
@@ -2596,6 +2596,14 @@ function elemNow(e, sc, out) {
       if (!clickEmpty(e.enter)) n.enter = clickOf(e.enter, sc);
       break;
     }
+    case "diff":
+      // a git diff the host reads and draws: only the values it was given (nothing runs here)
+      n = { k: "diff" };
+      for (const [name, x] of e.args ?? []) {
+        const v = evaluate(x, sc);
+        n[name] = name === "files" ? lst(v) : name === "side" || name === "wrap" || name === "all" ? truthy(v) : display(v);
+      }
+      break;
     case "canvas":
       // shapes drawn in its own space (its width × height); `pan`: the person pans and zooms
       n = { k: "canvas" };
@@ -3376,10 +3384,10 @@ export function captionWidth(n) {
 }
 
 // a list without `height`, or an element holding one (not inside another list)
-const openList = (n) => (n.k === "list" ? n.h == null : (n.k === "canvas" && !n.row) || (n.k === "image" && n.pan) ? has(n, "fill") || (n.kids ?? []).some(openList) : (n.kids ?? []).some(openList));
+const openList = (n) => (n.k === "list" ? n.h == null : n.k === "diff" ? has(n, "fill") || n.h == null : (n.k === "canvas" && !n.row) || (n.k === "image" && n.pan) ? has(n, "fill") || (n.kids ?? []).some(openList) : (n.kids ?? []).some(openList));
 
 export function fillToLists(n) {
-  const hasList = (x) => (x.k === "list" ? x.h == null : ((x.k === "canvas" && !x.row) || (x.k === "image" && x.pan)) && has(x, "fill") ? true : (x.kids ?? []).some(hasList));
+  const hasList = (x) => (x.k === "list" ? x.h == null : x.k === "diff" ? has(x, "fill") || x.h == null : ((x.k === "canvas" && !x.row) || (x.k === "image" && x.pan)) && has(x, "fill") ? true : (x.kids ?? []).some(hasList));
   if (n.k === "list") return;
   const column = n.k === "column" || n.k === "stack";
   for (const k of n.kids ?? []) {
@@ -3440,8 +3448,18 @@ export function hints(root) {
   const navs = listsIn(root).flatMap((l) => l.nav ?? []);
   if (navs.includes("select")) out.push({ keys: "↑↓", label: "move" });
   if (navs.includes("page")) out.push({ keys: "pgup pgdn", label: "page" });
+  // a diff's own keys (the host's), but those the widget declares (as bind.rs DIFF_HINTS)
+  if (hasDiff(root)) {
+    for (const [keys, glyph, label] of DIFF_HINTS) {
+      if ((root.keys ?? []).some((k) => keys.split(" ").includes(k.key)) || out.some((h) => h.label === label)) continue;
+      out.push({ keys: glyph, label });
+    }
+  }
   return out;
 }
+
+export const DIFF_HINTS = [["tab", "tab", "next file"], ["up down", "↑↓", "files"], ["a", "a", "all files"], ["s", "s", "side by side"], ["w", "w", "wrap"], ["]", "]", "next hunk"]];
+export const hasDiff = (n) => n.k === "diff" || (n.kids ?? []).some(hasDiff);
 
 // ---------------------------------------------------------------- the reference layout (parts)
 // Text is measured at a fixed width per character, as src/layout.rs does: enough to split
@@ -3772,6 +3790,9 @@ function intrinsicContent(n) {
     case "bar":
     case "chart":
       return [BAR_MIN, true];
+    // a diff spans its column (its own panes, scrolled)
+    case "diff":
+      return [320, true];
     case "button":
       return [textWidth(n.label, n) + 20, false];
     case "toggle":
@@ -3931,6 +3952,10 @@ function place(n, y, w, screenH, widths) {
 
 function placeContent(n, y, w, screenH, widths) {
   switch (n.k) {
+    case "diff":
+      // the room left in its column (full screen), else its height (320 px without): layout.rs
+      if ((has(n, "fill") || n.h == null) && Number.isFinite(screenH)) return Math.floor(Math.max(screenH - y, 200));
+      return n.h ?? 320;
     case "canvas":
       // in a list's row: as tall as the row (it adds nothing to it)
       if (n.row) return 0;
@@ -4701,6 +4726,11 @@ export function states(ir, given = {}) {
 export function materialize(n) {
   const out = {};
   for (const [k, v] of Object.entries(n)) {
+    // (a diff's `all` is its own value; a list's is its rows, made)
+    if (k === "all" && n.k === "diff") {
+      out[k] = v;
+      continue;
+    }
     if (typeof v === "function" || ["lazy", "isMade", "wantsMore", "count", "clicked", "sizes", "hasWrap", "varies", "template", "sel", "all", "wrapsMemo", "autoMax", "split", "vw", "reused", "measure", "version", "over"].includes(k)) continue;
     out[k] = v;
   }

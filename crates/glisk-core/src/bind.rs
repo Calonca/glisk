@@ -104,6 +104,10 @@ pub enum Shown {
     /// A shape of a canvas, its geometry by name (`x`, `y`, `w`, `h`, `r`, `x1` …, `d`,
     /// `points`, `text`, `round`, `stroke`: its `width`).
     Shape { shape: &'static str, geo: Vec<(&'static str, Value)>, click: Click },
+    /// `diff`: a git diff the host reads and draws (its files, hunks and keys), with the values
+    /// it was given by name (`dir`, `range` or `base` and `head`, `file`, `files`, `side`, `wrap`,
+    /// `all`). Nothing here reads git: a host without one shows `files`.
+    Diff { attrs: Vec<(&'static str, Value)> },
 }
 
 /// A declared key: `key "tab" "next file" on file = file + 1`.
@@ -271,6 +275,7 @@ impl Node {
             Shown::Item { .. } => "item",
             Shown::Canvas { .. } => "canvas",
             Shown::Shape { shape, .. } => shape,
+            Shown::Diff { .. } => "diff",
         }
     }
 
@@ -456,6 +461,11 @@ impl Node {
                 }
                 click.put(&mut m);
             }
+            Shown::Diff { attrs } => {
+                for (k, v) in attrs {
+                    m.insert((*k).into(), v.clone());
+                }
+            }
             Shown::Toggle { label, state, on } => {
                 m.insert("label".into(), Value::s(label));
                 m.insert("on".into(), Value::Bool(*on));
@@ -560,8 +570,25 @@ impl Node {
         if navs.contains(&Nav::Page) {
             out.push(("pgup pgdn".into(), "page".into()));
         }
+        // a diff's own keys (the host's), but those the widget declares
+        if has_diff(self) {
+            for (keys, glyph, label) in DIFF_HINTS {
+                if !self.keys.iter().any(|k| keys.split(' ').any(|x| x == k.name)) && !out.iter().any(|h| h.1 == label) {
+                    out.push((glyph.to_string(), label.to_string()));
+                }
+            }
+        }
         out
     }
+}
+
+/// The keys a host gives a `diff` (those it takes, as the hint bar shows them, what they do),
+/// after the widget's own.
+pub const DIFF_HINTS: [(&str, &str, &str); 6] = [("tab", "tab", "next file"), ("up down", "↑↓", "files"), ("a", "a", "all files"), ("s", "s", "side by side"), ("w", "w", "wrap"), ("]", "]", "next hunk")];
+
+/// Whether a `diff` is in the tree.
+pub fn has_diff(n: &Node) -> bool {
+    matches!(n.shown, Shown::Diff { .. }) || n.kids.iter().any(has_diff)
 }
 
 /// The states' current values: the first values, overridden by `given` where it names a state
@@ -652,6 +679,7 @@ pub fn reads_size(c: &Checked) -> bool {
             Kind::When { cond, click: c } => ex(cond, names) || click(c, names),
             Kind::If { cond, otherwise } => ex(cond, names) || otherwise.iter().any(|k| el(k, names)),
             Kind::Shape { args, click: c, .. } => args.iter().any(|a| ex(a, names)) || click(c, names),
+            Kind::Diff { args } => args.iter().any(|a| ex(&a.1, names)),
             Kind::Row | Kind::Column | Kind::Stack => click(&p.link, names),
             Kind::Popover { open, click: c } => ex(open, names) || click(c, names),
             Kind::Dot | Kind::Use(_) | Kind::Canvas => false,
@@ -930,6 +958,23 @@ impl Binder<'_> {
             },
             Kind::Icon(x) => Shown::Icon(self.eval(x).display()),
             Kind::Dot => Shown::Dot,
+            Kind::Diff { args } => Shown::Diff {
+                attrs: args
+                    .iter()
+                    .filter_map(|(name, x)| {
+                        let name = syntax::DIFF_ATTRS.iter().find(|n| *n == name)?;
+                        let v = self.eval(x);
+                        Some((*name, match *name {
+                            "files" => match v {
+                                Value::List(_) => v,
+                                _ => Value::List(Vec::new()),
+                            },
+                            "side" | "wrap" | "all" => Value::Bool(truthy(&v)),
+                            _ => Value::s(v.display()),
+                        }))
+                    })
+                    .collect(),
+            },
             Kind::Canvas => Shown::Canvas { pan: e.props.pan, row: e.props.in_row, zoom: e.props.zoom.as_ref().map(|(s, _)| (s.clone(), self.states.get(s).map_or(0.0, as_num))), draws: !e.props.draw.is_empty(), max: self.num(&e.props.max), world: e.props.max_world, view: e.props.view.as_ref().map(|(s, _)| s.clone()) },
             Kind::Shape { shape, args, click } => {
                 let v: Vec<Value> = args.iter().map(|a| self.eval(a)).collect();
@@ -2173,6 +2218,8 @@ fn fill_to_lists(n: &mut Node) {
     fn has_list(n: &Node) -> bool {
         match n.shown {
             Shown::List => n.height.is_none(),
+            // a diff scrolls on its own, as such a list does
+            Shown::Diff { .. } => n.fills() || n.height.is_none(),
             _ => n.kids.iter().any(has_list),
         }
     }

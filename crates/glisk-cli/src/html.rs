@@ -56,6 +56,7 @@ font:13px/1.4 Inter,\"Inter Variable\",system-ui,sans-serif;color:var(--g-fg)}
 .glisk .it:has(>svg.bh){position:relative}.glisk .it>svg.bh{position:absolute;top:0;height:100%;left:var(--ml);width:calc(100% - var(--ml) - var(--mr));overflow:hidden;pointer-events:none}
 .glisk .ls[data-scroll] .it>svg.bh{left:calc(var(--ml) - var(--pan,0) * 7.2px);width:calc(var(--cw) * 7.2px);clip-path:inset(0 0 0 calc(var(--pan,0) * 7.2px))}.glisk .ls[data-scroll] .cv.rc>svg{right:auto;left:calc(var(--pan,0) * -7.2px);width:calc(var(--cw) * 7.2px)}.glisk .ls[data-scroll] .cv.rc{overflow:hidden}.glisk .it>svg.bh *{vector-effect:non-scaling-stroke}.glisk .it>svg.bh~*{position:relative}
 .glisk .chip>svg{width:13px;height:13px;flex:none}.glisk svg.ic{flex:none;display:block}
+.glisk .df{display:flex;flex-direction:column;gap:4px;min-width:0;overflow:auto;font-family:var(--g-mono,monospace);font-size:12px}.glisk .c>.df[data-fill]{flex:1 1 auto}.glisk .df table{border-collapse:collapse}.glisk .df td{padding:1px 8px 1px 0;white-space:nowrap}.glisk .df td.n{text-align:right;opacity:.7}
 .glisk .cv{flex:none;width:100%;overflow:hidden;touch-action:none}.glisk .r>.cv{flex:1 1 0;min-width:0;width:auto}.glisk .cv svg{display:block;width:100%;height:auto}.glisk .cv[data-pan]{cursor:grab}.glisk .cv[data-draw]{cursor:crosshair}
 .glisk .cv text{font-size:12px;dominant-baseline:middle}.glisk .cv text.fx{font-size:calc(var(--u,1) * 12px)}.glisk .cv [data-set],.glisk .cv [data-send],.glisk .cv [data-run],.glisk .cv [data-expand]{cursor:pointer}.glisk .cv.rc,.glisk .r>.cv.rc{position:relative;align-self:stretch;flex:none;min-height:18px}.glisk .cv.rc.fl{flex:1 1 0;min-width:0;width:auto}.glisk .cv.rc>svg{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}.glisk .cv.rc svg *{vector-effect:non-scaling-stroke}
 .glisk .good{color:var(--g-good)}.glisk .bad{color:var(--g-bad)}.glisk .warn{color:var(--g-warn)}.glisk .acc{color:var(--g-accent)}
@@ -479,6 +480,20 @@ fn node_html(n: &Node, o: &mut String) {
             o.push_str("</svg></div>");
         }
         Shown::Shape { shape, geo, click } => shape_svg(n, shape, geo, click, &cls, o),
+        // a diff without git: what it compares, then a table of its files as given
+        Shown::Diff { attrs } => {
+            let get = |k: &str| attrs.iter().find(|a| a.0 == k).map(|a| a.1.display()).unwrap_or_default();
+            let fill = if n.fills() || n.height.is_none() { " data-fill=\"\"" } else { "" };
+            let h = n.height.map_or(String::new(), |h| format!("height:{}px;", px(h)));
+            let _ = write!(o, "<div class=\"df{cls}\" data-id=\"{id}\" data-dir=\"{}\"{fill}{}><div class=\"dfh\">{}</div><table>", esc(&get("dir")), style(&format!("{ws}{h}")), esc(&glisk_core::diff::shown_summary(attrs)));
+            let files = attrs.iter().find(|a| a.0 == "files").map(|a| glisk_core::diff::stat_files(&a.1)).unwrap_or_default();
+            for (status, path, old, added, removed, binary) in files {
+                let name = if old.is_empty() { path } else { format!("{old} → {path}") };
+                let counts = if binary { "binary".to_string() } else { format!("+{} −{}", crate::json::fmt_num(added), crate::json::fmt_num(removed)) };
+                let _ = write!(o, "<tr><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>", esc(&status), esc(&name), esc(&counts));
+            }
+            o.push_str("</table></div>");
+        }
         Shown::Text { text, wrap } => {
             // code: each run in its tone; a text that scrolls sideways sits in a span the list moves
             let mut inner = match &n.runs {

@@ -54,7 +54,7 @@ fn conflicting_uses_name_both_places() {
 
 #[test]
 fn errors_have_line_and_column() {
-    assert_eq!(first_error("column\n  imge $p\n"), "2:3 no element `imge` (did you mean `image`?): there are text, image, row, column, stack, bar, chart, button, toggle, chip, icon, dot, for, list, key, use, if, canvas, popover, rect, circle, line, path, poly, label");
+    assert_eq!(first_error("column\n  imge $p\n"), "2:3 no element `imge` (did you mean `image`?): there are text, image, row, column, stack, bar, chart, button, toggle, chip, icon, dot, for, list, key, use, if, canvas, popover, diff, rect, circle, line, path, poly, label");
     assert!(first_error("text $a strng\n").starts_with("1:9 no property `strng` (did you mean `strong`?)"));
     assert!(first_error("text $a gap 4\n").starts_with("1:9 `gap N` is written `gap=N`"));
     assert!(first_error("text $a gap=4\n").starts_with("1:9 `gap` is for rows and columns, not `text`"), "{}", first_error("text $a gap=4\n"));
@@ -708,7 +708,7 @@ fn plans_and_builds_for_a_host() {
         (r#"{"actions":{"a":{"run":["x"],"data":true,"into":"d"}}}"#, "not both"),
         (r#"{"actions":{"a":{"answer":true,"into":"d"}}}"#, "it runs none"),
         (r#"{"actions":{"a":{"steps":[["x"],["y"]],"read":"text"}}}"#, "go in each step"),
-        (r#"{"run":{"run":["x"],"read":"csv"}}"#, "json, jsonl, text, lines, columns, diff or paths"),
+        (r#"{"run":{"run":["x"],"read":"csv"}}"#, "json, jsonl, text, lines, columns, diff, diff-stat or paths"),
         (r#"{"run":{"run":["x"],"read":"columns"}}"#, "needs \"columns\""),
         (r#"{"run":{"run":["x"],"read":"columns","columns":["a b"]}}"#, "is not a name"),
     ] {
@@ -1315,7 +1315,7 @@ fn stack_overlays_children_at_the_first_childs_size() {
     let data = json(r#"{"days":["16","17","18","19","20","21","22"]}"#).unwrap();
     let src = "state sel = \"\"\ncolumn gap=0\n  stack\n    row gap=0 height=60\n      for d in $days\n        column fill on_click: set sel = d\n          text d small\n    column gap=2 padding-top=18\n      row gap=0 height=14\n        text \"Long event\" small clip flex=3 min-width=0 background-color=\"accent\"\n        row flex=4 min-width=0\n";
     let ir = glisk::ir::widget(&glisk::compile(src).unwrap()).to_json();
-    assert!(ir.contains("\"glisk_ir\":35"), "{ir}");
+    assert!(ir.contains("\"glisk_ir\":36"), "{ir}");
     assert!(ir.contains("\"k\":\"stack\""), "{ir}");
     let prepared = prepare(src, &data, &Value::Null).unwrap();
     let l = glisk::layout::layout(&prepared.tree, 350.0, 200.0);
@@ -1371,4 +1371,36 @@ fn a_list_keeps_states_to_its_rows_in_view() {
         let e = compile(bad).err().unwrap_or_else(|| panic!("{bad} compiled"));
         assert!(format!("{e:?}").contains(why), "{bad}: {e:?}");
     }
+}
+
+#[test]
+fn diff_stat_reads_raw_and_numstat() {
+    // `git diff --raw --numstat -M -z`: the raw records, then the counts (a rename's path is
+    // empty there, its two paths after it; a binary file's counts are `-`)
+    let out = ":100644 100644 aaa bbb M\0src/a.rs\0:000000 100644 000 ccc A\0new.txt\0:100644 100644 ddd eee R087\0old/name.rs\0new/name.rs\0:100644 100644 f1 f2 M\0logo.png\0\
+               3\t1\tsrc/a.rs\0" ;
+    let out = format!("{out}2\t0\tnew.txt\05\t4\t\0old/name.rs\0new/name.rs\0-\t-\tlogo.png\0");
+    let v = glisk::diff::parse_stat(&out);
+    assert_eq!(
+        v.to_json(),
+        r#"{"added":10,"files":[{"added":3,"binary":false,"old_path":"","path":"src/a.rs","removed":1,"status":"M"},{"added":2,"binary":false,"old_path":"","path":"new.txt","removed":0,"status":"A"},{"added":5,"binary":false,"old_path":"old/name.rs","path":"new/name.rs","removed":4,"status":"R"},{"added":0,"binary":true,"old_path":"","path":"logo.png","removed":0,"status":"M"}],"removed":5}"#
+    );
+    assert_eq!(glisk::diff::parse_stat("").to_json(), r#"{"added":0,"files":[],"removed":0}"#);
+}
+
+#[test]
+fn a_diff_names_what_it_compares() {
+    let ok = "diff dir=$dir range=$range file=\"a.rs\" files=$files side=true fill\n";
+    assert!(errors(ok).is_empty(), "{:?}", errors(ok));
+    assert!(errors("diff dir=$dir base=\"main\" head=\"feature\" wrap=false all=true height=300\n").is_empty());
+    assert!(errors("diff dir=$dir base=\"main\"\n").is_empty());
+    assert!(first_error("diff range=\"a...b\"\n").contains("names its repository's folder"));
+    assert!(first_error("diff dir=$dir\n").contains("takes what it compares"));
+    assert!(first_error("diff dir=$dir range=\"a..b\" base=\"a\"\n").contains("not both"));
+    assert!(first_error("diff dir=$dir range=\"a..b\" head=\"b\"\n").contains("`head=` goes with `base=`"));
+    assert!(first_error("diff dir=$dir range=\"x\" range=\"y\"\n").contains("given twice"));
+    assert!(first_error("diff dir=$dir range=\"x\"\n  text \"a\"\n").contains("`diff` has no children"));
+    assert!(first_error("list f in $fs\n  diff dir=$dir range=f\n").contains("a diff in a list's row"));
+    // the data's form: files a list, the toggles true/false
+    assert_eq!(shape("diff dir=$dir range=$r files=$fs side=$s\n"), "dir: text\nfs: a list\nr: text\ns: true/false\n");
 }

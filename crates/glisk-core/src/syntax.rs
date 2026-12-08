@@ -859,7 +859,14 @@ pub enum Kind {
     /// `let open = filter(items, not it.done)`: a value worked out once per bind, a name for the
     /// lines after it in its block (and their children). Draws nothing.
     Let { name: String, value: Expr },
+    /// `diff dir=… range=… [file=…] [files=…] [side=…] [wrap=…] [all=…]` (or `base=… [head=…]`
+    /// for `range=`): a git diff the host reads and draws itself (its files, hunks and keys).
+    /// Bound as the values only: nothing here runs git.
+    Diff { args: Vec<(String, Expr)> },
 }
+
+/// A `diff`'s attributes, in the order they are bound.
+pub const DIFF_ATTRS: [&str; 9] = ["dir", "range", "base", "head", "file", "files", "side", "wrap", "all"];
 
 /// The shapes a canvas holds, with how many values each takes before its properties.
 /// (`image path x y w h` in a canvas is the shape `picture`, parsed with `image`.)
@@ -898,6 +905,7 @@ impl Kind {
             Kind::Canvas => "canvas",
             Kind::Popover { .. } => "popover",
             Kind::Let { .. } => "let",
+            Kind::Diff { .. } => "diff",
             Kind::Shape { shape, .. } => shape,
         }
     }
@@ -927,7 +935,7 @@ pub fn actions(elems: &[Elem], out: &mut Vec<(String, Span, usize)>) {
     }
 }
 
-pub const ELEMENTS: [&str; 25] = ["text", "image", "row", "column", "stack", "bar", "chart", "button", "toggle", "chip", "icon", "dot", "for", "list", "key", "use", "if", "canvas", "popover", "rect", "circle", "line", "path", "poly", "label"];
+pub const ELEMENTS: [&str; 26] = ["text", "image", "row", "column", "stack", "bar", "chart", "button", "toggle", "chip", "icon", "dot", "for", "list", "key", "use", "if", "canvas", "popover", "diff", "rect", "circle", "line", "path", "poly", "label"];
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Props {
@@ -1033,6 +1041,8 @@ pub struct Props {
     /// (empty after parsing).
     pub value: Option<(String, Span)>,
     pub kind_line: Option<bool>,
+    /// A `diff`'s attributes (`dir=`, `range=`, …), until they are put in its kind.
+    pub diff: Vec<(String, Expr, Span)>,
     pub lines: Option<f64>,
 }
 
@@ -1211,6 +1221,7 @@ fn allowed(kind: &str) -> &'static [&'static str] {
         "line" => &["flags", "width", "fixed", "arrow"],
         "label" => &["flags", "fixed", "center"],
         "picture" => &[],
+        "diff" => &["width", "height", "fill", "flags"],
         _ => &[],
     }
 }
@@ -1881,6 +1892,7 @@ impl LineParser {
                 Kind::Canvas
             }
             "canvas" => Kind::Canvas,
+            "diff" if new => Kind::Diff { args: Vec::new() },
             "popover" if new => Kind::Popover { open: t.expr()?, click: Click::default() },
             "popover" => Kind::Popover { open: t.expr()?, click: parse_click(&mut t)? },
             "polyline" if new => Kind::Shape { shape: "line", args: vec![t.expr()?], click: Click::default() },
@@ -2194,6 +2206,9 @@ impl LineParser {
                 props.height = h;
             }
             lower_hooks(&mut kind, &mut props, shape_head, at)?;
+            if let Kind::Diff { args } = &mut kind {
+                *args = std::mem::take(&mut props.diff).into_iter().map(|(n, x, _)| (n, x)).collect();
+            }
         } else if let Kind::Bar(_, c) | Kind::Shape { click: c, .. } = &mut kind {
             if c.is_empty() {
                 *c = parse_click(&mut t)?;
@@ -2945,6 +2960,20 @@ fn old_word(w: &str, head: &str) -> Option<String> {
 /// The new syntax's attributes that are not CSS (`selected=`, `max=`, `zoom=z`, …): read into
 /// the element's own slots. False when `name` is not one.
 fn glisk_attr(t: &mut Toks, name: &str, head: &str, p: &mut Props) -> Result<bool, Diag> {
+    // a diff's own attributes (its `wrap=` is a value, not the CSS of a text's or a row's)
+    if head == "diff" && DIFF_ATTRS.contains(&name) {
+        let at = t.at();
+        while !t.is_sym("=") {
+            t.next();
+        }
+        t.next();
+        if p.diff.iter().any(|d| d.0 == name) {
+            return Err(Diag::new(at, format!("`{name}` is given twice")));
+        }
+        let v = t.unary()?;
+        p.diff.push((name.to_string(), v, at));
+        return Ok(true);
+    }
     let heads: &[&str] = match name {
         "selected" => &["button", "list"],
         "max" => &["bar", "chart"],
