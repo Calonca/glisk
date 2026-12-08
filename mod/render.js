@@ -45,6 +45,8 @@ import { div, image, svg, PathBuilder, View } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, InputState, Input, TextareaState, Textarea, Popup } from "gpui-base";
 import { theme, settings, fonts } from "herdr";
 import { fillToLists, rowButtonAt, inputHeight, insets, inBand, ROW_SIDES, lettersWidth } from "./rt.js";
+import { findDiff } from "./diff_view.js";
+export { DiffView, DiffCtrl, isDiffNode, findDiff } from "./diff_view.js";
 
 // The look, from the glisk design system (its sizes and corners from Cydonia's bezel kit, its
 // colour roles and motion from Arc UI), drawn in the theme's colours, whose roles match the
@@ -1356,6 +1358,14 @@ function nodeEl(n, t, opts, parent = "column") {
       }
       return fill(el);
     }
+    case "diff": {
+      // a git diff the host keeps as a view of its own (diffViews): it reads git and draws its
+      // files and lines itself; without one (a host that cannot run git), what it was given
+      const own = opts.diffView?.(n);
+      const box = (e) => (fills(n) || n.h == null ? e.flex_1().min_h(0) : e.h(n.h));
+      if (own) return box(v_flex().w_full().min_w(0)).child(own);
+      return box(v_flex().w_full().min_w(0).gap(4)).child(diffFallback(n, t));
+    }
     case "canvas": {
       // a big canvas the host keeps as a view of its own (canvasViews): drawn again only when it
       // changes or is panned, not each time the rest of the widget is (a caption's tick, a hover)
@@ -1854,6 +1864,18 @@ function rowCanvasEl(n, opts, t) {
     if (built) el = el.child(globalThis.window.paint_path(built, c).absolute().top(0).left(0).size_full());
   }
   return el;
+}
+
+// A diff without a view of its own: what it compares, then the files it was given.
+function diffFallback(n, t) {
+  const files = Array.isArray(n.files) ? n.files : [];
+  const what = n.range || (n.head ? `${n.base}..${n.head}` : `${n.base ?? ""} (working tree)`);
+  const color = (s) => ({ A: t.ansi2, D: t.ansi1, R: t.ansi4, C: t.ansi4 })[s] ?? t.ansi3;
+  const row = (f) => h_flex().gap(8).text_size(12).font_family(monoFont())
+    .child(div().w(12).text_color(color(f.status)).child(String(f.status ?? "M")))
+    .child(div().flex_1().min_w(0).truncate().child(f.old_path ? `${f.old_path} → ${f.path}` : String(f.path ?? "")))
+    .child(div().text_color(t.muted).child(f.binary ? "binary" : `+${f.added ?? 0} −${f.removed ?? 0}`));
+  return v_flex().gap(2).child(div().text_size(12).text_color(t.muted).child(`± ${what}`)).children(files.slice(0, 200).map(row));
 }
 
 // a canvas's paths as built, by its node (see canvasEl)
@@ -2722,6 +2744,9 @@ export function handleKey(tree, e, opts, cx, { full = false } = {}) {
     click(declared, opts, cx);
     return true;
   }
+  // then a diff's own keys (its files, pages, toggles): only its view is drawn again
+  const diff = findDiff(tree);
+  if (diff && opts.diffCtrl?.(diff.id)?.handleKey(name, e, { full })) return true;
   if (!full && !["up", "down", "pageup", "pagedown", "home", "end"].includes(name)) return false;
   const { select, page } = navLists(tree, opts);
   const step = { up: -1, down: 1, ...(full ? { k: -1, j: 1 } : {}) }[name];
