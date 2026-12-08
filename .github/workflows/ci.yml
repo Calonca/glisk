@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the workspace
+        run: cargo test --workspace --locked
+
+      - name: Build the glisk program (debug)
+        run: cargo build --locked -p glisk
+
+      - name: Build the WASM module
+        run: cargo build --target wasm32-unknown-unknown --release --locked -p glisk-wasm
+
+      - name: Run the WASM module from Node
+        run: |
+          out=$(node wasm-try.mjs library/bar-chart.glisk library/bar-chart.json text)
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -q 'Tests per crate'
+
+      - name: Page click test
+        run: node html-click-test.mjs
+
+      - name: Page keys test
+        run: node page-keys-test.mjs
+
+      - name: Check the installer's syntax
+        run: bash -n install.sh
