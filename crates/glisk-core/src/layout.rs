@@ -911,6 +911,10 @@ pub fn split_wrapped(root: &mut Node, screen_w: f64) {
     fn walk(n: &mut Node, widths: &std::collections::HashMap<String, f64>) {
         if matches!(n.shown, Shown::List) {
             let Some(&lw) = widths.get(&n.id) else { return };
+            // (a list of one-line rows, the files beside a diff: nothing to measure)
+            if !crate::bind::wraps(n) {
+                return;
+            }
             // a canvas behind the rows: as wide as a row's content (inside its 6 px sides) less
             // its margins, in pixels
             for b in n.behind.iter_mut() {
@@ -924,6 +928,16 @@ pub fn split_wrapped(root: &mut Node, screen_w: f64) {
                 let w: std::collections::HashMap<String, f64> = scratch.boxes.iter().map(|b| (b.id.clone(), b.w)).collect();
                 split_text(item, &w);
                 item.height = Some(height_of(item, lw - ROW_SIDES, 0.0, f64::INFINITY).round());
+            }
+            // rows that do not wrap, all one line high (a diff without wrap): no heights, the
+            // host draws rows of one height (rt.js oneHeight)
+            fn wrapping(n: &Node) -> bool {
+                matches!(n.shown, Shown::Text { wrap: true, .. }) || (matches!(n.shown, Shown::Canvas { row: true, .. }) && n.fills()) || n.kids.iter().any(wrapping)
+            }
+            if n.behind.is_empty() && !n.kids.is_empty() && !n.kids.iter().any(wrapping) && n.kids.iter().all(|k| k.height == n.rowh) {
+                for k in n.kids.iter_mut() {
+                    k.height = None;
+                }
             }
             return;
         }

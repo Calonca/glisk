@@ -2798,6 +2798,14 @@ function listNode(e, sc) {
   const id = idOf("list", e, sc.loops);
   const locals = sc.locals.slice(), loops = sc.loops.slice();
   const made = new Map();
+  const splitAt = new Map(); // row -> the list width its kept height was for
+  let splitAll = null; // every row's, when all its sizes were kept
+  // a row's height kept: the row, bound now or when drawn, split at the width it was measured at
+  const keptHeight = (i, lw, h) => {
+    splitAt.set(i, lw);
+    if (made.has(i)) splitRow(made.get(i), lw);
+    return h;
+  };
   const rowScope = (i) => {
     const s = { ...sc, locals: locals.slice(), loops: [...loops, i] };
     s.locals.push([e.var, items[i]]);
@@ -2829,6 +2837,9 @@ function listNode(e, sc) {
         }
         r = bindRow(i);
         made.set(i, r);
+        // (its height kept from an earlier bind, this row not measured: split as that one was)
+        const lw = splitAt.get(i) ?? splitAll;
+        if (lw != null) splitRow(r, lw);
       }
       return r;
     },
@@ -2920,7 +2931,12 @@ function listNode(e, sc) {
   const sigV = bySig ? [e.var, null] : null;
   const sigI = bySig && e.index ? [e.index, 0] : null;
   const sigScope = bySig ? { ...sc, locals: [...locals, sigV, ...(sigI ? [sigI] : [])] } : null;
-  const condFns = bySig ? conds.map((c) => (!e.index || !mentionsName(c.cond, e.index) ? compileRowExpr(c.cond, sigScope, e.var, sigScope, sigV).fn : (r) => evaluate(c.cond, sigScope))) : null;
+  const compileConds = (cs) => cs.forEach((c) => {
+    c.fn = !e.index || !mentionsName(c.cond, e.index) ? compileRowExpr(c.cond, sigScope, e.var, sigScope, sigV).fn : (r) => evaluate(c.cond, sigScope);
+    compileConds(c.then);
+    compileConds(c.else);
+  });
+  if (bySig) compileConds(conds);
   // the heights its items had when last measured (at this width): a new list starts from them,
   // so it is as tall as before while its rows are measured again
   let lastHeights = sc.cache.get(`${key}#h`);
@@ -2936,34 +2952,39 @@ function listNode(e, sc) {
     if (was && was.width === width) return was.h;
     return lastAt.width === width ? lastAt.hs[i] ?? null : null;
   };
-  list.sizeOf = (i, measure) => {
+  list.sizeOf = (i, measure, lw) => {
     const item = items[i];
-    // the row bound first: one made as before is the kept one, its height with it (a chat's
-    // rows read anew each second were all measured again, the list a third short meanwhile: a
-    // followed list jumped up and stopped following)
-    // (only when its item has one kept: else it is measured as before, a row bound only if needed)
-    if (item !== null && typeof item === "object" && !eager && !made.has(i) && kept.get(item)?.has(i)) list.row(i);
-    const entry = item !== null && typeof item === "object" ? kept.get(item)?.get(i) : null;
-    if (entry && entry.row === made.get(i) && entry.height != null) return entry.height;
+    // a row whose height only the `if`s make: that of the row measured for the way they go, no
+    // row bound (a branch taken that holds what has a height of its own, wrapped text, a loop:
+    // this row is measured itself)
     let sig = null;
     if (bySig) {
       sigV[1] = item;
       if (sigI) sigI[1] = i;
-      const ways = condFns.map((fn) => truthy(fn(item)));
-      // a branch taken that holds what has a height of its own (wrapped text, a loop): this row
-      // is measured itself
-      if (!conds.some((c, j) => (ways[j] ? c.deepThen : c.deepElse))) {
-        sig = ways.map((w) => (w ? "1" : "0")).join("");
+      const way = sigOf(conds, (c) => truthy(c.fn(item)));
+      if (way) {
+        sig = way.join("");
         if (bySig.has(sig)) return bySig.get(sig);
       }
     }
+    const obj = item !== null && typeof item === "object";
+    // a row kept from an earlier bind and still holding: its height (a chat's rows read anew each
+    // second were all measured again, the list a third short meanwhile: a followed list jumped up
+    // and stopped following); one made anew the same is found when the row is bound
+    const was = obj && !eager && !made.has(i) ? kept.get(item)?.get(i) : null;
+    if (was && was.height != null && was.lw === lw && stillHolds(was, sc, width)) return keptHeight(i, lw, was.height);
+    if (obj && !eager && !made.has(i) && kept.get(item)?.has(i)) list.row(i);
+    const entry = obj ? kept.get(item)?.get(i) : null;
+    if (entry && entry.row === made.get(i) && entry.height != null && entry.lw === lw) return entry.height;
     const h = measure();
     if (sig != null) bySig.set(sig, h);
     if (item !== null && typeof item === "object") lastHeights.set(item, { width, h });
     if (lastAt.width !== width) lastAt = { width, hs: [] };
     lastAt.hs[i] = h;
     sc.cache.set(`${key}#at`, lastAt);
-    if (entry && entry.row === made.get(i)) entry.height = h;
+    // (the entry the row measure() bound has: a first bind's rows had none before it)
+    const now = obj ? kept.get(item)?.get(i) : null;
+    if (now && now.row === made.get(i)) (now.height = h), (now.lw = lw);
     return h;
   };
   // whether rows wrap, known without binding any when each wrapped text's `wrap if` depends on
@@ -3108,15 +3129,17 @@ function varyingConds(es, fixed, vertical, lets, out = []) {
         if (!varyingConds((c ? e.kids : e.else) ?? [], fixed, vertical, lets, out)) return null;
         continue;
       }
-      if (vertical) {
-        if ([...namesIn(e.cond)].some((n) => lets.has(n))) return null;
-        const deep = (b) => hasWrapText(b ?? [], fixed) || hasBranching(b ?? []);
-        out.push({ cond: e.cond, deepThen: deep(e.kids), deepElse: deep(e.else) });
-        continue;
-      }
+      // (in a column or in a row: a branch may hold a chip, taller than a line of text)
+      if ([...namesIn(e.cond)].some((n) => lets.has(n))) return null;
+      // the `if`s in each branch too (an `else if` chain: a diff's file bar, hunk and line), so
+      // a row is known by the way each goes; a branch whose height its row alone makes is deep
+      const sub = (b) => varyingConds(b ?? [], fixed, vertical, lets, []);
+      const t = sub(e.kids), o = sub(e.else);
+      out.push({ cond: e.cond, deepThen: t === null || hasWrapText(e.kids ?? [], fixed), deepElse: o === null || hasWrapText(e.else ?? [], fixed), then: t ?? [], else: o ?? [] });
+      continue;
     }
     // wrapped text outside the `if`s that vary: each row measured
-    if (e.k === "text" && e.props?.wrap) return null;
+    if (wrapsText(e, fixed)) return null;
     if (e.k === "for" && vertical) return null;
     if (e.props?.height != null && typeof e.props.height === "object" && fixed(e.props.height) === undefined) return null;
     const v = e.k === "row" ? false : e.k === "column" || e.k === "stack" ? true : vertical;
@@ -3124,7 +3147,19 @@ function varyingConds(es, fixed, vertical, lets, out = []) {
   }
   return out;
 }
-const hasBranching = (es) => es.some((x) => x.k === "if" || x.k === "for" || hasBranching(x.kids ?? []) || hasBranching(x.else ?? []));
+// a text that wraps: `wrap`, and its `wrap if` true or reading the row (false: one line)
+const wrapsText = (e, fixed) => e.k === "text" && !!e.props?.wrap && (e.props.wrap_if == null || fixed(e.props.wrap_if) !== false);
+// A row's way down the `if`s of varyingConds ("1" then, "0" else, each), or null when a branch it
+// takes is deep (the row measured itself). `test(c)`: whether c holds for the row.
+function sigOf(cs, test, out = []) {
+  for (const c of cs) {
+    const w = !!test(c);
+    out.push(w ? "1" : "0");
+    if (w ? c.deepThen : c.deepElse) return null;
+    if (sigOf(w ? c.then : c.else, test, out) === null) return null;
+  }
+  return out;
+}
 // the `let`s in a list's row template
 function letNames(e) {
   const out = new Set();
@@ -3144,7 +3179,7 @@ function hasWrapText(es, fixed = () => undefined) {
       const c = fixed(e.cond);
       if (c !== undefined) return hasWrapText((c ? e.kids : e.else) ?? [], fixed);
     }
-    return (e.k === "text" && e.props?.wrap) || (e.k === "canvas" && e.row && fills(e)) || hasWrapText(e.kids ?? [], fixed) || hasWrapText(e.else ?? [], fixed);
+    return wrapsText(e, fixed) || (e.k === "canvas" && e.row && fills(e)) || hasWrapText(e.kids ?? [], fixed) || hasWrapText(e.else ?? [], fixed);
   });
 }
 
@@ -3401,8 +3436,18 @@ function sides(n, all, side) {
   return { t: s("top"), r: s("right"), b: s("bottom"), l: s("left") };
 }
 const NONE = { t: 0, r: 0, b: 0, l: 0 };
+// (kept by the CSS they come from: a long list's rows are placed twice each as they are measured)
+const insetsOf = new WeakMap();
 export function insets(n) {
   if (!n.css) return [NONE, NONE];
+  const key = n.k === "button" || n.k === "chip" ? null : n.css;
+  const was = key && insetsOf.get(key);
+  if (was) return was;
+  const v = insetsNow(n);
+  if (key) insetsOf.set(key, v);
+  return v;
+}
+function insetsNow(n) {
   const m = sides(n, "margin", (s) => `margin-${s}`);
   const b = sides(n, "border-width", (s) => `border-${s}-width`);
   const p = sides(n, "padding", (s) => `padding-${s}`);
@@ -3424,7 +3469,7 @@ function cssLen(n, k, parent) {
   return undefined;
 }
 const grow = (n) => cssNum(n, "flex") ?? cssNum(n, "flex-grow");
-const charCount = (s) => [...s].length;
+const charCount = chars;
 // `drawn(s, n)`: a host's measure of a text as drawn (rowButtonAt), else the estimate
 let drawn = null;
 const textWidth = (s, n) => drawn?.(s, n) ?? Math.ceil(lettersOf(s, n));
@@ -3938,10 +3983,17 @@ export function splitWrapped(root, screenW, budget) {
   const walk = (n) => {
     if (n.k === "list") {
       const lw = widths.get(n.id);
-      if (lw == null || !n.lazy) return;
+      // (a list of one-line rows, the files beside a diff: nothing to measure)
+      if (lw == null || !n.lazy || !wraps(n)) return;
       // a canvas behind the rows: as wide as a row's content (inside its 6 px sides) less its
       // margins, in pixels
       for (const b of n.behind ?? []) b.pw = Math.max(0, Math.round(lw - ROW_SIDES - (cssNum(b, "margin-left") ?? 0) - (cssNum(b, "margin-right") ?? 0)));
+      const had = n.keptSizes?.(lw);
+      if (had) {
+        n.sizes = had.slice();
+        oneHeight(n);
+        return;
+      }
       n.sizes = new Array(n.count);
       for (let i = 0; i < n.count; i++) n.sizes[i] = n.guess?.(i) ?? n.rowh ?? 18;
       // (an empty list, at -1 or not, has no row to start from)
@@ -3961,12 +4013,10 @@ export function splitWrapped(root, screenW, budget) {
         for (let r = it.next(); !r.done; r = it.next()) {
           const i = r.value;
           n.sizes[i] = n.sizeOf(i, () => {
-            const item = n.row(i);
-            const w = new Map();
-            place(item, 0, lw - ROW_SIDES, Infinity, w);
-            splitText(item, w);
+            const item = n.rowToMeasure ? n.rowToMeasure(i) : n.row(i);
+            splitRow(item, lw);
             return Math.round(place(item, 0, lw - ROW_SIDES, Infinity, null));
-          });
+          }, lw);
           if (Date.now() >= until) {
             n.version = (n.version ?? 0) + 1;
             return false;
@@ -3974,6 +4024,8 @@ export function splitWrapped(root, screenW, budget) {
         }
         n.version = (n.version ?? 0) + 1;
         n.measure = null;
+        n.keepSizes?.(lw, n.sizes.slice());
+        oneHeight(n);
         return true;
       };
       pending.push(n);
@@ -3991,6 +4043,23 @@ export function splitWrapped(root, screenW, budget) {
     return true;
   };
   if (!more(budget)) root.measure = more;
+}
+
+// A list of rows that do not wrap, measured all one line high (a diff without wrap, its `if`s
+// for the file bars, hunks and lines): no `sizes`, the host draws rows of one height (Herdr gets
+// one number, not 30,000, and measures none as drawn)
+function oneHeight(n) {
+  if (n.hasWrap || n.behind?.length || !n.sizes.length) return;
+  const h = n.rowh;
+  for (const x of n.sizes) if (x !== h) return;
+  n.sizes = null;
+}
+
+// A list's row split into its lines at the list's width `lw` (its wrapped texts, as measured)
+function splitRow(row, lw) {
+  const w = new Map();
+  place(row, 0, lw - ROW_SIDES, Infinity, w);
+  splitText(row, w);
 }
 
 function splitText(n, widths) {
@@ -4240,6 +4309,14 @@ export function cother(name, l, fs, rest = []) {
 export function listOf(s) {
   const items = s.items, E = s.E, width = E.width;
   const made = new Map();
+  const splitAt = new Map(); // row -> the list width its kept height was for
+  let splitAll = null; // every row's, when all its sizes were kept
+  // a row's height kept: the row, bound now or when drawn, split at the width it was measured at
+  const keptHeight = (i, lw, h) => {
+    splitAt.set(i, lw);
+    if (made.has(i)) splitRow(made.get(i), lw);
+    return h;
+  };
   const eager = s.eager;
   const list = {
     id: s.id,
@@ -4262,6 +4339,9 @@ export function listOf(s) {
         }
         r = bindRow(i);
         made.set(i, r);
+        // (its height kept from an earlier bind, this row not measured: split as that one was)
+        const lw = splitAt.get(i) ?? splitAll;
+        if (lw != null) splitRow(r, lw);
       }
       return r;
     },
@@ -4294,7 +4374,10 @@ export function listOf(s) {
   let keptAt = cache.get(`${key}@`);
   if (!keptAt) cache.set(`${key}@`, (keptAt = new Map()));
   const deps = s.deps ? s.deps() : null;
-  const holds = (entry) => entry.width === width && deps && entry.deps && entry.deps.length === deps.length && entry.deps.every((v, j) => v === deps[j] || equal(v, deps[j]));
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, j) => v === b[j] || equal(v, b[j]));
+  const holds = (entry) => entry.width === width && same(entry.deps, deps);
+  // what its size reads (not its colours, clicks or selection): its height holds while these do
+  const hdeps = s.hdeps ? s.hdeps() : null;
   function bindRow(i) {
     const item = items[i];
     const keepable = item !== null && typeof item === "object" && !eager;
@@ -4332,31 +4415,66 @@ export function listOf(s) {
     if (was && was.width === width) return was.h;
     return lastAt.width === width ? lastAt.hs[i] ?? null : null;
   };
+  // the heights its rows were measured at, by item and place (with the widths and what sizes a
+  // row read then)
+  let heights = cache.get(`${key}#hs`);
+  if (!heights) cache.set(`${key}#hs`, (heights = new WeakMap()));
   // rows whose height only some `if`s change: one row measured per way they go
   const conds = list.varies ? s.conds() : null;
   const bySig = conds ? new Map() : null;
-  list.sizeOf = (i, measure) => {
+  list.sizeOf = (i, measure, lw) => {
     const item = items[i];
-    if (item !== null && typeof item === "object" && !eager && !made.has(i) && kept.get(item)?.has(i)) list.row(i);
-    const entry = item !== null && typeof item === "object" ? kept.get(item)?.get(i) : null;
-    if (entry && entry.row === made.get(i) && entry.height != null) return entry.height;
     let sig = null;
     if (bySig) {
-      const ways = conds.map((c) => c.cond(item, i));
-      if (!conds.some((c, j) => (ways[j] ? c.deepThen : c.deepElse))) {
-        sig = ways.map((w) => (w ? "1" : "0")).join("");
+      const way = sigOf(conds, (c) => c.cond(item, i));
+      if (way) {
+        sig = way.join("");
         if (bySig.has(sig)) return bySig.get(sig);
       }
     }
+    const obj = item !== null && typeof item === "object";
+    // its height measured before, while what sizes it reads was the same: no row bound (a diff's
+    // 30,000 lines on each Tab, which only moves the accent)
+    const was = obj && hdeps ? heights.get(item)?.get(i) : null;
+    if (was && was.lw === lw && was.width === width && same(was.hdeps, hdeps)) return keptHeight(i, lw, was.h);
     const h = measure();
     if (sig != null) bySig.set(sig, h);
     if (item !== null && typeof item === "object") lastHeights.set(item, { width, h });
     if (lastAt.width !== width) lastAt = { width, hs: [] };
     lastAt.hs[i] = h;
     cache.set(`${key}#at`, lastAt);
-    if (entry && entry.row === made.get(i)) entry.height = h;
-    return h;
+    if (obj && hdeps) {
+      let m = heights.get(item);
+      if (!m) heights.set(item, (m = new Map()));
+      m.set(i, { h, lw, width, hdeps });
+    }
+    // (the row measure() bound for it is not kept: bound again when drawn, split as measured)
+    return keptHeight(i, lw, h);
   };
+  // A row to measure: the one bound already, else one made for it alone (not kept: a diff's
+  // 30,000 highlighted lines held with their signatures ran QuickJS out of memory)
+  list.rowToMeasure = (i) => (eager || made.has(i) ? list.row(i) : i >= 0 && i < items.length ? s.row(items[i], i) : null);
+  // all its rows' heights, kept for the same items (each the same object) at the same widths
+  // while what sizes a row reads holds: a diff's 30,000 lines are not walked again on each Tab
+  // (a few kept: the files a diff shows one at a time, gone back to)
+  if (hdeps) {
+    let all = cache.get(`${key}#sizes`);
+    if (!all) cache.set(`${key}#sizes`, (all = []));
+    const sameItems = (a) => a.length === items.length && a.every((x, j) => x === items[j]);
+    list.keptSizes = (lw) => {
+      const had = all.find((c) => c.lw === lw && c.width === width && same(c.hdeps, hdeps) && sameItems(c.items))?.sizes ?? null;
+      // (its rows, bound when drawn, split as those measured were)
+      if (had) {
+        splitAll = lw;
+        for (const r of made.values()) splitRow(r, lw);
+      }
+      return had;
+    };
+    list.keepSizes = (lw, sizes) => {
+      all.unshift({ items, lw, width, hdeps, sizes });
+      if (all.length > 4) all.pop();
+    };
+  }
   if (s.wrapsFree && items.length) list.wrapsMemo = s.wrapsFree();
   if (s.h !== undefined) list.h = s.h;
   if (s.at !== undefined) list.at = s.at;
