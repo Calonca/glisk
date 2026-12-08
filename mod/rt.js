@@ -1961,7 +1961,10 @@ const isBlank = (s) => s.replace(RUST_SPACE, "") === "";
 const LEAD_SPACE = new RegExp(RUST_SPACE.source.split("|")[0]);
 
 // A line's coloured runs [{text, tone?}], or null (no known language, or too long).
+// set while a row is bound only to be measured: colours do not change a line's height
+let measuringRow = false;
 export function highlight(text, path) {
+  if (measuringRow) return null;
   const lang = languageOf(path);
   if (!lang) return null;
   const c = [...text];
@@ -2280,8 +2283,12 @@ function itemsOf(x, sc) {
 const dataSeen = [];
 // `x` with its parts equal to `old`'s replaced by them; a list's items matched in place, or shifted
 // when lines came off its front (a log's tail)
+// (within `shareUntil`: past it the rest is left as it came, so a 7 MB diff that changed never
+// holds a bind up until QuickJS stops it)
+let shareUntil = Infinity, shareSteps = 0;
 function shared(x, old, depth) {
   if (x === old || x === null || old === null || typeof x !== "object" || typeof old !== "object") return x;
+  if (++shareSteps % 256 === 0 && Date.now() > shareUntil) return x;
   if (Array.isArray(x) !== Array.isArray(old) || depth > 3) return equal(x, old) ? old : x;
   if (Array.isArray(x)) {
     if (!x.length || !old.length) return x;
@@ -2309,9 +2316,42 @@ function shared(x, old, depth) {
 // (IRs kept apart from data: data new every refresh, a chat's typed reply four times a second,
 // pushed the IR out of the list after eight, and the next bind lost every row's height)
 const irsSeen = [];
+// the last data's top-level values as JSON text, by key (compared as text: walking a 61,000-row
+// diff in JavaScript to find it the same took QuickJS past its limit)
+let lastTexts = null;
+const textsOf = (x) => {
+  if (lastTexts?.of === x) return lastTexts.texts;
+  const texts = new Map();
+  for (const k of Object.keys(x)) texts.set(k, JSON.stringify(x[k]) ?? "");
+  return texts;
+};
 export function sameAsBefore(x, inputsSeen = dataSeen) {
   if (x === null || typeof x !== "object") return x;
   for (const s of inputsSeen) if (s === x) return x;
+  if (inputsSeen === dataSeen && isObj(x) && isObj(inputsSeen[0])) {
+    // data: each key read the same as the last data's is that data's value; the others share
+    // what they can with it, for 40 ms at most
+    const was = inputsSeen[0], wasTexts = textsOf(was), texts = textsOf(x), out = {};
+    let all = Object.keys(was).length === texts.size;
+    shareUntil = Date.now() + 40;
+    try {
+      for (const [k, t] of texts) {
+        const same = Object.prototype.hasOwnProperty.call(was, k) && wasTexts.get(k) === t;
+        out[k] = same ? was[k] : Object.prototype.hasOwnProperty.call(was, k) ? shared(x[k], was[k], 1) : x[k];
+        if (!same) all = false;
+      }
+    } finally {
+      shareUntil = Infinity;
+    }
+    if (all) {
+      lastTexts = { of: was, texts: wasTexts };
+      return was;
+    }
+    lastTexts = { of: out, texts };
+    inputsSeen.unshift(out);
+    if (inputsSeen.length > 8) inputsSeen.pop();
+    return out;
+  }
   for (const s of inputsSeen) if (equal(s, x)) return s;
   // new data: its parts equal to the last data's are that data's (a log of 10,000 lines with one
   // more: its 10,000 items are the ones bound a second ago, their keys and results kept)
@@ -2792,6 +2832,59 @@ function mentionsName(x, name) {
   return Object.values(x).some((y) => mentionsName(y, name));
 }
 
+// The same values, each the same (a state set anew is new; the data is the same object while it
+// reads the same: never walked, a 7 MB diff compared on every row held QuickJS up)
+const sameVals = (a, b) => !!a && !!b && a.length === b.length && a.every((v, j) => v === b[j]);
+
+// A list's row heights kept across binds (both binders): by item and place, with the widths and
+// `hdeps`, the values what sizes a row reads had (not its colours, clicks or selection: a Tab
+// that only moves a diff's accent measures nothing again); and its whole sizes for the same
+// items, a few kept (the files a diff shows one at a time, gone back to). Without hdeps, none.
+function heightStore(cache, key, items, width, hdeps) {
+  if (!hdeps) return null;
+  let heights = cache.get(`${key}#hs`);
+  if (!heights) cache.set(`${key}#hs`, (heights = new WeakMap()));
+  let all = cache.get(`${key}#sizes`);
+  if (!all) cache.set(`${key}#sizes`, (all = []));
+  const obj = (x) => x !== null && typeof x === "object";
+  return {
+    get(i, lw) {
+      const w = obj(items[i]) ? heights.get(items[i])?.get(i) : null;
+      return w && w.lw === lw && w.width === width && sameVals(w.hdeps, hdeps) ? w.h : null;
+    },
+    set(i, lw, h) {
+      if (!obj(items[i])) return;
+      let m = heights.get(items[i]);
+      if (!m) heights.set(items[i], (m = new Map()));
+      m.set(i, { h, lw, width, hdeps });
+    },
+    sizes: (lw) => all.find((c) => c.lw === lw && c.width === width && sameVals(c.hdeps, hdeps) && c.items.length === items.length && c.items.every((x, j) => x === items[j]))?.sizes ?? null,
+    keep(lw, sizes) {
+      all.unshift({ items, lw, width, hdeps, sizes });
+      if (all.length > 4) all.pop();
+    },
+  };
+}
+
+// What sizes a list's rows reads, from its template (as codegen_js.rs `reads_of` with layout):
+// its texts, conditions, widths and the like, not its clicks, selection, hover or colours
+function layoutNames(es, out = new Set()) {
+  const SKIP = new Set(["kids", "else", "props", "click", "move", "drop", "behind", "k", "line", "col"]);
+  for (const e of es ?? []) {
+    for (const [k, v] of Object.entries(e)) if (!SKIP.has(k) && Array.isArray(v)) namesIn(v, out);
+    for (const [k, v] of Object.entries(e.props ?? {})) {
+      if (k === "selected" || k === "hover" || k === "draw" || k === "link") continue;
+      if (k === "css") {
+        for (const [name, x] of v) if (name !== "color" && name !== "background-color") namesIn(x, out);
+      } else if (Array.isArray(v)) namesIn(v, out);
+    }
+    layoutNames(e.kids, out);
+    layoutNames(e.behind, out);
+    layoutNames(e.else, out);
+  }
+  return out;
+}
+
 function listNode(e, sc) {
   const p = e.props ?? {};
   const items = itemsOf(e.list, sc);
@@ -2881,6 +2974,19 @@ function listNode(e, sc) {
   let keptAt = sc.cache.get(`${key}@`);
   if (!keptAt) sc.cache.set(`${key}@`, (keptAt = new Map()));
   const width = sc.env.width;
+  // row i as its template makes it, and the scope it read (its reads noted)
+  function makeRow(i) {
+    const s = rowScope(i);
+    s.reads = new Set();
+    const row = { id: idOf("item", e, s.loops), k: "item", ...clickOf(e.click, s), selected: p.selected != null && truthy(evaluate(p.selected, s)) };
+    if (e.move) row.move = clickOf(e.move, s);
+    if (p.hover) row.hover = { state: p.hover[0], value: evaluate(p.hover[1], s) ?? null };
+    if (e.drag) row.drag = evaluate(e.drag, s) ?? null;
+    const kids = [];
+    block(e.kids, s, kids);
+    if (kids.length) row.kids = kids;
+    return [row, s];
+  }
   function bindRow(i) {
     const item = items[i];
     const keepable = item !== null && typeof item === "object" && !eager;
@@ -2891,15 +2997,7 @@ function listNode(e, sc) {
         return entry.row;
       }
     }
-    const s = rowScope(i);
-    s.reads = new Set();
-    const row = { id: idOf("item", e, s.loops), k: "item", ...clickOf(e.click, s), selected: p.selected != null && truthy(evaluate(p.selected, s)) };
-    if (e.move) row.move = clickOf(e.move, s);
-    if (p.hover) row.hover = { state: p.hover[0], value: evaluate(p.hover[1], s) ?? null };
-    if (e.drag) row.drag = evaluate(e.drag, s) ?? null;
-    const kids = [];
-    block(e.kids, s, kids);
-    if (kids.length) row.kids = kids;
+    const [row, s] = makeRow(i);
     if (keepable) {
       let byIndex = kept.get(item);
       if (!byIndex) kept.set(item, (byIndex = new Map()));
@@ -2946,6 +3044,16 @@ function listNode(e, sc) {
   // up does not jump while it is measured)
   let lastAt = sc.cache.get(`${key}#at`);
   if (!lastAt) sc.cache.set(`${key}#at`, (lastAt = { width, hs: [] }));
+  // what sizes a row reads, from outside it (the data, states): its height holds while these do
+  const store = (() => {
+    const own = rowNames(e), vals = [];
+    for (const n of layoutNames(e.kids)) {
+      if (own.has(n)) continue;
+      if (n === "now" || n === "fps") return null;
+      vals.push(n === "\0data" ? sc.data : evaluate(["name", n], sc));
+    }
+    return heightStore(sc.cache, key, items, width, vals);
+  })();
   list.guess = (i) => {
     const item = items[i];
     const was = item !== null && typeof item === "object" ? lastHeights.get(item) : null;
@@ -2967,26 +3075,27 @@ function listNode(e, sc) {
         if (bySig.has(sig)) return bySig.get(sig);
       }
     }
-    const obj = item !== null && typeof item === "object";
-    // a row kept from an earlier bind and still holding: its height (a chat's rows read anew each
-    // second were all measured again, the list a third short meanwhile: a followed list jumped up
-    // and stopped following); one made anew the same is found when the row is bound
-    const was = obj && !eager && !made.has(i) ? kept.get(item)?.get(i) : null;
-    if (was && was.height != null && was.lw === lw && stillHolds(was, sc, width)) return keptHeight(i, lw, was.height);
-    if (obj && !eager && !made.has(i) && kept.get(item)?.has(i)) list.row(i);
-    const entry = obj ? kept.get(item)?.get(i) : null;
-    if (entry && entry.row === made.get(i) && entry.height != null && entry.lw === lw) return entry.height;
+    // its height measured before, while what sizes it reads was the same: no row bound (a chat's
+    // rows read anew each second were all measured again, the list a third short meanwhile: a
+    // followed list jumped up and stopped following; a diff's 30,000 lines on each Tab)
+    const was = store?.get(i, lw);
+    if (was != null) return keptHeight(i, lw, was);
     const h = measure();
     if (sig != null) bySig.set(sig, h);
     if (item !== null && typeof item === "object") lastHeights.set(item, { width, h });
     if (lastAt.width !== width) lastAt = { width, hs: [] };
     lastAt.hs[i] = h;
     sc.cache.set(`${key}#at`, lastAt);
-    // (the entry the row measure() bound has: a first bind's rows had none before it)
-    const now = obj ? kept.get(item)?.get(i) : null;
-    if (now && now.row === made.get(i)) (now.height = h), (now.lw = lw);
-    return h;
+    store?.set(i, lw, h);
+    // (the row measure() bound for it is not kept: bound again when drawn, split as measured)
+    return keptHeight(i, lw, h);
   };
+  // a row to measure: the one bound already, else one made for it alone (not kept, no colours)
+  list.rowToMeasure = (i) => (eager || made.has(i) ? list.row(i) : i >= 0 && i < items.length ? alone(() => makeRow(i)[0]) : null);
+  if (store) keptSizesOn(list, store, (lw) => {
+    splitAll = lw;
+    for (const r of made.values()) splitRow(r, lw);
+  });
   // whether rows wrap, known without binding any when each wrapped text's `wrap if` depends on
   // nothing in the row: all false, none wraps
   const free = rowFreeWraps(e, localNames(e));
@@ -4013,9 +4122,7 @@ export function splitWrapped(root, screenW, budget) {
         for (let r = it.next(); !r.done; r = it.next()) {
           const i = r.value;
           n.sizes[i] = n.sizeOf(i, () => {
-            const item = n.rowToMeasure ? n.rowToMeasure(i) : n.row(i);
-            splitRow(item, lw);
-            return Math.round(place(item, 0, lw - ROW_SIDES, Infinity, null));
+            return splitRow(n.rowToMeasure ? n.rowToMeasure(i) : n.row(i), lw);
           }, lw);
           if (Date.now() >= until) {
             n.version = (n.version ?? 0) + 1;
@@ -4045,6 +4152,27 @@ export function splitWrapped(root, screenW, budget) {
   if (!more(budget)) root.measure = more;
 }
 
+// A list's whole sizes kept (heightStore): splitWrapped takes them for the same rows; `useAll(lw)`
+// has its rows split at that width as they are bound
+function keptSizesOn(list, store, useAll) {
+  list.keptSizes = (lw) => {
+    const had = store.sizes(lw);
+    if (had) useAll(lw);
+    return had;
+  };
+  list.keepSizes = (lw, sizes) => store.keep(lw, sizes);
+}
+
+// A row made only to be measured (not drawn): no colours worked out
+function alone(make) {
+  measuringRow = true;
+  try {
+    return make();
+  } finally {
+    measuringRow = false;
+  }
+}
+
 // A list of rows that do not wrap, measured all one line high (a diff without wrap, its `if`s
 // for the file bars, hunks and lines): no `sizes`, the host draws rows of one height (Herdr gets
 // one number, not 30,000, and measures none as drawn)
@@ -4055,11 +4183,17 @@ function oneHeight(n) {
   n.sizes = null;
 }
 
-// A list's row split into its lines at the list's width `lw` (its wrapped texts, as measured)
+// A list's row split into its lines at the list's width `lw` (its wrapped texts, as measured);
+// its height
+const WIDE_MONO = /[\u2e80-\uffff]/;
+let textsSplit = false;
 function splitRow(row, lw) {
   const w = new Map();
-  place(row, 0, lw - ROW_SIDES, Infinity, w);
+  const h = place(row, 0, lw - ROW_SIDES, Infinity, w);
+  textsSplit = false;
   splitText(row, w);
+  // (no text cut into lines: as placed, not placed again; most lines of code fit)
+  return Math.round(textsSplit ? place(row, 0, lw - ROW_SIDES, Infinity, null) : h);
 }
 
 function splitText(n, widths) {
@@ -4071,6 +4205,7 @@ function splitText(n, widths) {
   }
   if (n.k === "text" && n.wrap && !n.split) {
     wholeText.set(n, n.text);
+    const was = n.text;
     const width = widths.get(n.id);
     if (width == null) return;
     // the text's own width: inside its padding and border
@@ -4081,6 +4216,8 @@ function splitText(n, widths) {
       n.text = n.text
         .split("\n")
         .flatMap((line) => {
+          // (a line of narrow letters that fits: itself, as the loop below gives it)
+          if (line.length * 0.6 <= roomEm + 1e-9 && !WIDE_MONO.test(line)) return [line];
           const chars = [...line];
           const out = [];
           let at = 0;
@@ -4114,6 +4251,7 @@ function splitText(n, widths) {
       else delete n.runs;
     }
     n.split = true;
+    if (n.text !== was) textsSplit = true;
   }
   for (const k of n.kids ?? []) splitText(k, widths);
 }
@@ -4374,10 +4512,9 @@ export function listOf(s) {
   let keptAt = cache.get(`${key}@`);
   if (!keptAt) cache.set(`${key}@`, (keptAt = new Map()));
   const deps = s.deps ? s.deps() : null;
-  const same = (a, b) => a && b && a.length === b.length && a.every((v, j) => v === b[j] || equal(v, b[j]));
-  const holds = (entry) => entry.width === width && same(entry.deps, deps);
+  const holds = (entry) => entry.width === width && sameVals(entry.deps, deps);
   // what its size reads (not its colours, clicks or selection): its height holds while these do
-  const hdeps = s.hdeps ? s.hdeps() : null;
+  const store = heightStore(cache, key, items, width, s.hdeps ? s.hdeps() : null);
   function bindRow(i) {
     const item = items[i];
     const keepable = item !== null && typeof item === "object" && !eager;
@@ -4417,8 +4554,6 @@ export function listOf(s) {
   };
   // the heights its rows were measured at, by item and place (with the widths and what sizes a
   // row read then)
-  let heights = cache.get(`${key}#hs`);
-  if (!heights) cache.set(`${key}#hs`, (heights = new WeakMap()));
   // rows whose height only some `if`s change: one row measured per way they go
   const conds = list.varies ? s.conds() : null;
   const bySig = conds ? new Map() : null;
@@ -4432,49 +4567,27 @@ export function listOf(s) {
         if (bySig.has(sig)) return bySig.get(sig);
       }
     }
-    const obj = item !== null && typeof item === "object";
     // its height measured before, while what sizes it reads was the same: no row bound (a diff's
     // 30,000 lines on each Tab, which only moves the accent)
-    const was = obj && hdeps ? heights.get(item)?.get(i) : null;
-    if (was && was.lw === lw && was.width === width && same(was.hdeps, hdeps)) return keptHeight(i, lw, was.h);
+    const was = store?.get(i, lw);
+    if (was != null) return keptHeight(i, lw, was);
     const h = measure();
     if (sig != null) bySig.set(sig, h);
     if (item !== null && typeof item === "object") lastHeights.set(item, { width, h });
     if (lastAt.width !== width) lastAt = { width, hs: [] };
     lastAt.hs[i] = h;
     cache.set(`${key}#at`, lastAt);
-    if (obj && hdeps) {
-      let m = heights.get(item);
-      if (!m) heights.set(item, (m = new Map()));
-      m.set(i, { h, lw, width, hdeps });
-    }
+    store?.set(i, lw, h);
     // (the row measure() bound for it is not kept: bound again when drawn, split as measured)
     return keptHeight(i, lw, h);
   };
   // A row to measure: the one bound already, else one made for it alone (not kept: a diff's
   // 30,000 highlighted lines held with their signatures ran QuickJS out of memory)
-  list.rowToMeasure = (i) => (eager || made.has(i) ? list.row(i) : i >= 0 && i < items.length ? s.row(items[i], i) : null);
-  // all its rows' heights, kept for the same items (each the same object) at the same widths
-  // while what sizes a row reads holds: a diff's 30,000 lines are not walked again on each Tab
-  // (a few kept: the files a diff shows one at a time, gone back to)
-  if (hdeps) {
-    let all = cache.get(`${key}#sizes`);
-    if (!all) cache.set(`${key}#sizes`, (all = []));
-    const sameItems = (a) => a.length === items.length && a.every((x, j) => x === items[j]);
-    list.keptSizes = (lw) => {
-      const had = all.find((c) => c.lw === lw && c.width === width && same(c.hdeps, hdeps) && sameItems(c.items))?.sizes ?? null;
-      // (its rows, bound when drawn, split as those measured were)
-      if (had) {
-        splitAll = lw;
-        for (const r of made.values()) splitRow(r, lw);
-      }
-      return had;
-    };
-    list.keepSizes = (lw, sizes) => {
-      all.unshift({ items, lw, width, hdeps, sizes });
-      if (all.length > 4) all.pop();
-    };
-  }
+  list.rowToMeasure = (i) => (eager || made.has(i) ? list.row(i) : i >= 0 && i < items.length ? alone(() => s.row(items[i], i)) : null);
+  if (store) keptSizesOn(list, store, (lw) => {
+    splitAll = lw;
+    for (const r of made.values()) splitRow(r, lw);
+  });
   if (s.wrapsFree && items.length) list.wrapsMemo = s.wrapsFree();
   if (s.h !== undefined) list.h = s.h;
   if (s.at !== undefined) list.at = s.at;
