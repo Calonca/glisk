@@ -97,11 +97,11 @@ input <placeholder> value=<state> [lines=N] [width=N]
                           Shift+Enter adds a line (a chat box: the host tells them apart, the
                           widget only sees the hook). Not in a list's row
 chip <label> [icon=NAME] [meaning words]    a small pill: features, categories, tags; in a
-                                            short row it gives way with "…" (see Rows). With a
+                                            short row it gives way with "…" (see "Rows that are short"). With a
                                             meaning it is a status stamp, the word on a tenth of
                                             the colour, `icon=dot` its mark (`chip "Near the
                                             limit" warn icon=dot`); without, an outlined tag
-dot [meaning words] [hollow] [rail]         a small round mark: a state seen quickly; `rail`
+dot [meaning words] [hollow] [rail]         a small round mark: a state at a glance; `rail`
                                             joins it by an unbroken line to the rail dots of
                                             the rows before and after it (a column's rows or
                                             a list's rows; the dot among the row's own
@@ -146,7 +146,7 @@ when <bool> PIPELINE      PIPELINE done once each time <bool> becomes true (also
                           shown true); outside `for` and `list`, under `if` only while shown:
                           "N new lines" is `state mark = 0`, `when not atend set mark =
                           len($lines)`, `text "{len($lines) - mark} new lines"` under `if not
-                          atend`. Kept for now; it goes with the code generator
+                          atend`
 use "<widget>"            another library widget's elements here, and its states (a shared part)
 if <bool> / else if <bool> / else
 popover <bool> [on_click: …]   its first line is what it hangs from; the lines after it float
@@ -695,9 +695,9 @@ list t, i in items
   so a list nested in a plain column still gets room). The check lays it out the same way: the
   list takes what is left after the elements below it in its column.
 - **Lists that scroll**: `list` is `for` that scrolls. The compiler binds every row (a host cannot
-  evaluate expressions) and the host builds only the rows in view, measuring one. So rows are one
-  line each: no buttons, toggles, nested lists or wrapped text inside a row; the row itself is
-  clicked. Rows in the shown tree are `item` nodes; the list carries `rowh`, the reference
+  evaluate expressions) and the host builds only the rows in view. A row holds no toggles, inputs or nested lists; the row
+  itself is clicked, and a `button` in it is its own click. A wrapped text in a row is split at the
+  host's width (see "Wrapping in a list's rows"). Rows in the shown tree are `item` nodes; the list carries `rowh`, the reference
   layout's row height, so a host can size a short list before measuring.
 - **Text**: one line, cut with "…" (`clip`, `fill`), unless `white-space="normal"` (or
   `white-space=("normal" if <bool> else "nowrap")`: a toggle's state): then over several lines,
@@ -792,14 +792,16 @@ list t, i in items
   room the row leaves; a text with it is cut with "…" instead of reported. `row` / `dot` / `text
   $name fill` / `text $state` keeps the state at the right edge at any width. No spacer element:
   the thing that should stretch says so.
-- **Styling is almost nothing**: emphasis words (`strong muted big huge small`), meaning words
-  (`good bad warn accent`; `warn` is amber: needs attention, not broken), `gap`, and sizes in pixels. Colours, fonts, borders and backgrounds come from
-  the target's theme. A target without a feature degrades (a terminal draws `image` as its caption
-  or path, a bar as `█▌`).
-- **Deliberately not in it**: colours, fonts, CSS-like properties, positioning, routes, storage,
-  fetching data, functions beyond pure `fn` helpers (no recursion, no state), components inside
-  components (first version), timers.
-  Animation later, through the target's own native animation, never through a timer.
+- **Styling stays small**: emphasis words (`strong muted big huge small`), meaning words
+  (`good bad warn accent`; `warn` is amber: needs attention, not broken), the CSS attributes
+  `glisk css` lists, and named sets of them (`style` and `class=`). Colours are the theme's names
+  and fonts the theme's sans and mono, so a widget follows its host's theme. A target without a
+  feature degrades (a terminal draws `image` as its caption or path, a bar as `█▌`).
+- **Deliberately not in it**: colours outside the theme (but a canvas shape's own), named fonts,
+  placing by hand (`position`; use a canvas), routes, storage, fetching data (a library package
+  says where data comes from, outside the layout), functions beyond pure `fn` helpers (no
+  recursion, no state), and parts that use other parts (`use` goes one level). Time moves only
+  through the host's clock (`tick`, `at`, `when`), never through timers in the widget.
 
 ## 2. Four widgets
 
@@ -875,7 +877,7 @@ text ──lex/parse──▶ syntax tree (with line:col) ──check──▶ I
   and `rt.js` (one file, shared by Herdr's mod and web pages) binds it with the data and state, lists' rows as they come into view and kept
   while what they read is unchanged; only data and actions run programs. The Rust binder stays
   for the command line (`text`, `tree`, `herdr`); a test runs both on one corpus. A click on a sending button only reports its message to
-  the host. Updates that come later (the agent's new data, or a timed refresh some day) are only
+  the host. Updates that come later (the agent's new data, a package's `every` refresh) are only
   new data for the same widget: the host binds again and keeps the state it holds.
 - **Layout belongs to each target.** The core has one small *reference layout* (rows, columns, wrap,
   text measured at a fixed width per character) used only for the agent's tools: boxes and overflow.
@@ -883,16 +885,16 @@ text ──lex/parse──▶ syntax tree (with line:col) ──check──▶ I
   or threads: text in, diagnostics and output out. The `wasm32-unknown-unknown` build (`glisk-wasm`)
   exports `glisk_alloc`, `glisk_free` and `glisk_run` over (pointer, length) of UTF-8 JSON
   requests, no wasm-bindgen. The `glisk` CLI around it reads files.
-- **A target** implements `trait Target { fn render(&self, tree: &Shown, size: Size) -> String; }`.
+- **A target** implements `trait Target { fn render(&self, tree: &Node, width: f64, height: f64) -> String; }`.
   `herdr` (the shown tree as JSON, drawn by one generic mod with `theme()` colours and a
   transparent root), `text` (terminal), `layout` (the boxes) and `html` (a web page).
 
 ## 4. The agent's tools (one CLI, the same functions in WASM)
 
-- `glisk check w.glisk [--data d.json]` → `w.glisk:7:12: bar wants a number, $title is text (used as text at 3:8)`
+- `glisk check w.glisk [d.json]` → `w.glisk:7:12: bar wants a number, $title is text (used as text at 3:8)`
 - `glisk shape w.glisk` → the inferred form.
 - `glisk tree w.glisk d.json --size 460x300` → each element with its box `x,y w×h` and its id
-  (`row#3/text#2`), then `overflow:` lines for what leaves the given size or is cut (a text wider
+  (`text@6#0`: kind, line, and the index in each loop), then `overflow:` lines for what leaves the given size or is cut (a text wider
   than its column, an image past the right edge), from the reference layout.
 - `glisk text w.glisk d.json` → a terminal rendering, readable by the agent at once.
 - `glisk html w.glisk d.json --page` → a whole web page to open in a browser.
@@ -909,7 +911,7 @@ A folder (`--library DIR`, else `$GLISK_LIBRARY`, else `~/.local/share/glisk/lib
 data's form is computed, never stored, so it cannot drift. The repository's `library/` folder is
 the bundled one, which `install.sh` copies into place.
 
-    glisk list                 bar-chart — Counts per label as horizontal bars. — data: items[label, value], title
+    glisk list                 bar-chart — Amounts per label as horizontal bars on one shared scale, … — data: items[label, value], title
     glisk find graph of counts     the matching widgets, best first
     glisk show bar-chart       its text and example data
     glisk add NAME W D --size 460x200   kept only if it checks, has a description, and fits

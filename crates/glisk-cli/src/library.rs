@@ -187,7 +187,7 @@ pub fn description_problem(name: &str, source: &str) -> Option<String> {
     let about = c.widget.about.trim();
     const HOW: &str = "start the widget with comment lines that say what it shows and when to use it, as in\n\
         -- Amounts per label as horizontal bars on one shared scale.\n\
-        -- Use it to compare a handful of counts, sizes or durations at a glisk.";
+        -- Use it to compare a handful of counts, sizes or durations at a glance.";
     if about.is_empty() {
         return Some(format!("the widget needs a description: {HOW}"));
     }

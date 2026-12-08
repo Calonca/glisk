@@ -1,5 +1,5 @@
 -- Amounts per label as horizontal bars on one shared scale, with each number at the end.
--- Use it to compare a handful of counts, sizes or durations at a glisk: tests per crate,
+-- Use it to compare a handful of counts, sizes or durations at a glance: tests per crate,
 -- files per folder, time per step.
 column gap=10
   text $title class=title_3

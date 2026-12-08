@@ -115,7 +115,7 @@ parameters:
 
     cargo test --workspace --locked
     cargo build --release --locked -p glisk
-    cargo build --target wasm32-unknown-unknown --release -p glisk-wasm
+    cargo build --target wasm32-unknown-unknown --release --locked -p glisk-wasm
 
 The release program is `target/release/glisk`. `crates/glisk-cli/tests/binders.rs` also runs the
 mod's `rt.js` with `node` and skips that comparison when `node` is not installed.

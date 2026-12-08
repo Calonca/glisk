@@ -17,9 +17,9 @@ Before showing a widget, check it at the size the host gives it:
     glisk check @bar-chart data.json --size 600x240
 
 600x240 is a fair budget for a widget shown in a host's main area. When it fits: exit 0, nothing
-on stderr. `--size` is the widget's own room, not the window's: a host that pads the widget (the
-glisk mod: 12 px on each side) gives it 24 px less than its pane, so a 280 px pane is
-`--size 256x…`.
+on stderr. `--size` is the pane the host shows the widget in, not the widget's own room: glisk takes off the
+12 px padding the glisk mod draws on each side, so `--size 280x600` lays the widget out in
+256x576.
 
 A library widget may also be pinned in a narrow side panel, 240–380 px wide. Check it there too
 (`--size 240x400`), and prefer `fill` to fixed widths: a label with `fill` and its value in one
@@ -54,7 +54,7 @@ remembered while its list and the values it reads are the same, a call reading o
 imports `../rt.js` (mods/glisk/rt.js, which imports nothing): a host writes it to
 `.compiled/<hash of the source>.js` beside them and loads it with `import()`:
 
-    glisk js WIDGET            the module: export const ir = {glisk_ir, about, states, tick?}
+    glisk js WIDGET            the module: export const ir = {glisk_ir, about, states, tick?, sized?}
 
     const m = await import(`./.compiled/${hash}.js`);
     const tree = m.bind(data, states(m.ir, myStates), { now: Date.now() / 1000, full, width });
@@ -164,7 +164,7 @@ picture). Each node has `id` (`kind@line`, plus `#i` per loop: `bar@6#2`) and `k
 | `stack` | `kids` (first child sizes the box; remaining children overlay its full bounds, with empty space letting clicks pass through to layers beneath while clickable children in overlays still act; Herdr: `relative` `v_flex` with `absolute().inset_0()` overlays; web: `.st` with `position:absolute;inset:0;pointer-events:none` on `:nth-child(n+2)` and `pointer-events:auto` on interactive descendants) |
 | `bar` | `value`, `max` |
 | `chart` | `line` (true/false), `values`, `max` |
-| `button` | `label`, `selected`, `primary` (the widget's main action: drawn as a filled plate, the theme's solid colour), and a click: one or more of `set: [{state, value}, …]` (in order), `send` (the message, a text) or `run: {action, args}` (`args`: a list of texts; `action` `refresh`: fetch the data again), and `expand: true` (show the widget full screen); `send` and `run` never together. Do them in that order |
+| `button` | `label`, `selected`, `primary` (the widget's main action: drawn as a filled plate, the theme's solid colour), and a click: one or more of `set: [{state, value}, …]` (in order), `send` (the message, a text) or `run: {action, args}` (`args`: a list of texts; `action` `refresh`: fetch the data again), and `expand: true` (show the widget full screen), and `copy` (a text to put on the clipboard); `send` and `run` never together. Do them in that order |
 | `list` | `kids` (its rows, `item`s), `h` (at most this tall; without: the room its column leaves, full screen), `rowh` (the reference layout's row height), `nav` (`["select"]`, `["page"]` or both: which default keys it takes, see "Keys"), `at` (a row index: scroll it to the top when it changes, and after an action filled data), `follow` (true: keep it at its end when its number of rows changes, if it was at its end or is new; one scrolled up stays: render.js syncLists does it), `scroll` (the longest line in characters: the rows' texts with `scrolls: true` pan sideways together, see "Sideways scroll"). Scrolls; build only the rows in view (gpui's `v_virtual_list` with `rowh`), all rows one height |
 | (per form) | render.js keeps what it needs between draws for elements by their ids (lists' sideways pans and room without a handle, hovers sent, the last press on a list, a sideways-bar drag, canvases' measured widths, views and presses, when a drag ended) in `opts.form`: an object the host keeps per form, one per showing of a widget, so the same widget shown twice keeps two. Without it one is shared. A drag between lists lands only in its own form; `dragging(opts)` is per form |
 | `canvas` | `w`, `h`: the drawing's space (not a width on screen); `pan: true` when panned. Its `kids` are shapes, in drawing order. Host duties: draw it as wide as its place and `round(width × h / w)` tall (the layouts' `canvas_height`), clipped, the shapes scaled by width / w. Paint each shape (Herdr: `window.paint_path`, absolute, size_full; the web: an SVG with `viewBox="0 0 w h"`). A press and release without moving does the click of the top-most shape with a click under the pointer (hit-tested in the canvas's units, 4 px of slack); with `pan` that click waits 350 ms and a second press (a double click) drops it. With `pan`: a drag of 4 px or more pans; the wheel zooms about the pointer (a wheel line 15 %, scale 0.2 to 40); a double click fits; the view `{x, y, k}` is kept per canvas id by the host (mods/glisk main.js `views`) across binds. Laid out (both binders' reference layouts) as wide as its column, or the rest of its row, never at `w`: a column holding one does not take its `w`. render.js `canvasEl`, `shapePath`, `hits` |
