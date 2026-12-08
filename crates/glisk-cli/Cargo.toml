@@ -1,0 +1,18 @@
+[package]
+name = "glisk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Glisk CLI, package runner, library manager, and HTML writer"
+
+[lib]
+name = "glisk"
+path = "src/lib.rs"
+
+[[bin]]
+name = "glisk"
+path = "src/main.rs"
+
+[dependencies]
+glisk-core = { path = "../glisk-core" }
