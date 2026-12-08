@@ -55,8 +55,12 @@ echo "installed the Herdr mod in $mod_dir"
 
 if [[ -n $library ]]; then
   mkdir -p "$lib_dir"
-  # -n: a widget of the same name already there is the person's own and stays
-  cp -rn "$here/library/." "$lib_dir/"
+  # a widget of the same name already there is the person's own and stays (a loop rather than
+  # `cp -n`, whose exit status and warnings differ between GNU coreutils versions and macOS)
+  (cd "$here/library" && find . -type d) | while IFS= read -r d; do mkdir -p "$lib_dir/$d"; done
+  (cd "$here/library" && find . -type f) | while IFS= read -r f; do
+    [[ -e $lib_dir/$f ]] || cp "$here/library/$f" "$lib_dir/$f"
+  done
   echo "bundled widgets in $lib_dir"
 fi
 
