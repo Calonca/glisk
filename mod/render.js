@@ -268,7 +268,8 @@ function runEl(r, text, st, t, at, key) {
   e = e.child(text);
   if (r.b) e = bolden(e.font_semibold(), text);
   if (r.i) e = e.font_family(ITALIC_FONT).italic();
-  if (r.mono) e = e.font_family(monoFont());
+  // code in a text: on a faint fill (a code line's own runs have a tone, not `mono`)
+  if (r.mono) e = e.font_family(monoFont()).rounded(3).bg(alpha(t.foreground, "14"));
   if (r.s) e = e.line_through();
   if (r.link != null) {
     e = e.underline();
@@ -377,17 +378,24 @@ function textEl(s, st, t, wrap = false, exact = false, runs = null, at = null, m
   // `md` wrapped: its runs' words side by side, wrapping between words
   if (runs && wrap && isMd(runs)) {
     const pieces = [];
-    runs.forEach((r, i) => String(r.text).split(/(?<= )/).forEach((w, j) => w && pieces.push(runEl(r, w, st, t, at, `${i}-${j}`))));
+    // (a very long word, a URL, in parts: it wraps inside rather than past the edge)
+    const words = (x) => String(x).split(/(?<= )/).flatMap((w) => (w.length > 30 ? [...w].reduce((o, ch, k) => (k % 8 ? (o[o.length - 1] += ch) : o.push(ch), o), []) : [w]));
+    const strike = cssOf(st)["text-decoration"] === "line-through";
+    runs.forEach((r, i) => words(r.text).forEach((w, j) => w && pieces.push(runEl({ ...r, b: r.b || bold, s: r.s || strike }, w, st, t, at, `${i}-${j}`))));
     el = el.flex().flex_row().flex_wrap().children(pieces);
     if (exact) el = el.line_height(`${Math.round(size * 1.4)}px`);
     if (right) el = el.justify_end();
     return el;
   }
+  // (`md` without marks, wrapped: a text like any other)
+  if (wrap && runs && runs.every((r) => !r.tone)) runs = null;
   // code: one line of coloured runs, cut at its edge (no "…", as diff-js); `md` on one line too
   // cut at its edge, the later runs giving way first, the one cut ending in "…" (as one text)
   // (no runs left, panned past its end: a space, so the line keeps its height)
   if (runs && st?.scrolls) el = el.flex().flex_row().overflow_hidden().whitespace_nowrap().children(runs.length ? runs.map((r, i) => runEl(r, r.text, st, t, at, i)) : [div().child(" ")]);
   else if (runs) {
+    // (bold is drawn run by run: the font's weight changes nothing)
+    if (bold && runs.every((r) => !r.tone)) runs = runs.map((r) => ({ ...r, b: true }));
     let shown = fitRuns(runs, maxW, size, mono, bold);
     // Cap deeply nested run chains (e.g. a 5,000-char line with hundreds of search matches when
     // maxW is not yet measured): fold any tail past 64 runs into one plain run so GPUI never
@@ -403,7 +411,11 @@ function textEl(s, st, t, wrap = false, exact = false, runs = null, at = null, m
       const box = h_flex().min_w(0).overflow_hidden().child(e);
       chain = chain ? box.child(chain.flex_1().min_w(0)) : box;
     }
-    el = el.flex().flex_row().overflow_hidden().whitespace_nowrap().child(chain ? chain.flex_1().min_w(0) : div().child(" "));
+    const align = cssOf(st)["text-align"];
+    el = el.flex().flex_row().overflow_hidden().whitespace_nowrap();
+    if (right) el = el.justify_end();
+    else if (align === "center") el = el.justify_center();
+    el = el.child(!chain ? div().child(" ") : right || align === "center" ? chain.min_w(0) : chain.flex_1().min_w(0));
   }
   else el = el.child(s);
   // in a list's rows, lines are as tall as the compiler measures them, so `rowh` is exact

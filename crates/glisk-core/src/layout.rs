@@ -133,6 +133,13 @@ pub fn wrap_px(s: &str, n: &Node, w: f64) -> Vec<String> {
     }
     let bold = n.bold();
     let (size, room) = (font_size(n), w * 0.96);
+    // `md` runs in bold or code: each letter as wide as its run draws it
+    if let Some(runs) = n.runs.as_ref().filter(|rs| rs.iter().any(|r| r.b || r.mono)) {
+        if runs.iter().map(|r| r.text.as_str()).collect::<String>() == s {
+            let ws: Vec<f64> = runs.iter().flat_map(|r| r.text.chars().map(move |c| letters_width(&c.to_string(), size, r.mono, bold || r.b))).collect();
+            return wrap_letters(s, &ws, room);
+        }
+    }
     let fits = |x: &str| letters_width(x, size, false, bold) <= room;
     let mut out = Vec::new();
     for para in s.split('\n') {
@@ -159,6 +166,51 @@ pub fn wrap_px(s: &str, n: &Node, w: f64) -> Vec<String> {
         out.push(line);
     }
     out
+}
+
+/// A text's lines, each letter of the width given (as `wrap_px`; bind.js `wrapLetters` the same).
+fn wrap_letters(s: &str, widths: &[f64], room: f64) -> Vec<String> {
+    let cs: Vec<char> = s.chars().collect();
+    let mut sums = vec![0.0];
+    for w in widths {
+        sums.push(sums[sums.len() - 1] + w);
+    }
+    let fits = |a: usize, b: usize| sums[b] - sums[a] <= room;
+    let text = |a: usize, b: usize| cs[a..b].iter().collect::<String>();
+    let mut out = Vec::new();
+    // the line so far: its letters from `a` to `b`; a word's from `i` to `j`
+    let (mut a, mut b, mut i) = (0, 0, 0);
+    loop {
+        let j = (i..cs.len()).find(|&k| cs[k] == ' ' || cs[k] == '\n').unwrap_or(cs.len());
+        if b > a && !fits(a, j) {
+            out.push(text(a, b));
+            a = i;
+        } else if b == a {
+            a = i;
+        }
+        b = j;
+        // a word longer than the line: cut where it no longer fits
+        while !fits(a, b) {
+            let mut k = 1;
+            while a + k < b && fits(a, a + k + 1) {
+                k += 1;
+            }
+            if a + k >= b {
+                break;
+            }
+            out.push(text(a, a + k));
+            a += k;
+        }
+        if j == cs.len() || cs[j] == '\n' {
+            out.push(text(a, b));
+            a = j + 1;
+            b = j + 1;
+        }
+        if j == cs.len() {
+            return out;
+        }
+        i = j + 1;
+    }
 }
 
 /// The lines a wrapped text takes at width `w`.

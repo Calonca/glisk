@@ -1538,13 +1538,18 @@ impl Checker<'_> {
             }
             // a number from 0 to 1 that depends only on its value (`random(floor(now / 3))`)
             // a Markdown text's lines as rows to draw (`list b in md_blocks($lines)`)
-            ("md_blocks", 1 | 2) => {
-                if let Some(w) = args.get(1) {
-                    self.expr(w, K::Bool);
-                }
-                let (_, item) = list_ty(self, &args[0]);
-                if let Some(Local::Item(p)) = item {
-                    self.constrain(&p, K::Text, args[0].at);
+            // (`md_doc(text)`: a whole Markdown text's blocks, as `markdown` draws them)
+            ("md_blocks", 1 | 2) | ("md_doc", 1) => {
+                if name == "md_doc" {
+                    self.expr(&args[0], K::Scalar);
+                } else {
+                    if let Some(w) = args.get(1) {
+                        self.expr(w, K::Bool);
+                    }
+                    let (_, item) = list_ty(self, &args[0]);
+                    if let Some(Local::Item(p)) = item {
+                        self.constrain(&p, K::Text, args[0].at);
+                    }
                 }
                 let k = |k: K| Ty::K(k);
                 let row = Ty::Rec(

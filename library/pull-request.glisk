@@ -62,7 +62,7 @@ column gap=8
         row gap=6 flex-wrap="wrap"
           for r in filter(split(replace(replace(c.refs, "tag: ", ""), "HEAD -> ", ""), ", "), starts(it, "refs/") and not ends(it, "/HEAD"))
             chip replace(replace(replace(r, "refs/remotes/", "⇅ "), "refs/tags/", "⚑ "), "refs/heads/", "") good if starts(r, "refs/remotes/") warn if starts(r, "refs/tags/") muted if starts(r, "refs/heads/")
-    text $body white-space="normal"
+    markdown $body
     row gap=8 flex-wrap="wrap"
       if $base_ok != "" and len($commits) > 0
         button "Create pull request" on_click: run create

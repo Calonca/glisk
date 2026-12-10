@@ -1,7 +1,7 @@
 {
  "base": "main",
  "base_ok": "5d2e81f0c4a9b7e6d3f2a1b0c9e8d7f6a5b4c3d2",
- "body": "The daily notes now warn about frost up to two days ahead, at 0.5 °C instead of 0 °C, so seedlings can be covered in time.\n\nChecked with the new forecast tests and a week of recorded forecasts.",
+ "body": "## What changes\n\nThe daily notes now warn about frost up to **two days ahead**, at `0.5 °C` instead of `0 °C`,\nso seedlings can be covered in time.\n\n- `forecast.rs` reads *both* days\n- the warning names the bed\n  - ~~alerts by mail~~ notes only\n\n> Checked with the new forecast tests and a [week of recorded forecasts](https://example.org/weeks).",
  "branch": "frost-warnings",
  "branch_ok": "b41c2e9d7a3f5c8e1b2d4f6a8c0e2b4d6f8a0c1e",
  "commits": [

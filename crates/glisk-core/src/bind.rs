@@ -1803,6 +1803,7 @@ mod funcs {
                 }
                 Value::Num(h as f64 / 4_294_967_296.0)
             }
+            ("md_doc", _) => Value::List(crate::md::doc(&v.first().map_or(String::new(), |x| x.display()))),
             ("md_blocks", _) => match v.first() {
                 Some(Value::List(l)) if v.get(1).is_some_and(super::truthy) => Value::List(crate::md::whole_blocks(&l.iter().map(|x| x.display()).collect::<Vec<_>>())),
                 Some(Value::List(l)) => Value::List(crate::md::blocks(&l.iter().map(|x| x.display()).collect::<Vec<_>>())),

@@ -342,6 +342,8 @@ export function plain(name, v, env) {
       }
       return h / 4294967296;
     }
+    case "md_doc":
+      return mdDoc(display(v[0] ?? null));
     case "md_blocks": {
       const b = mdBlocks(Array.isArray(v[0]) ? v[0].map(display) : []);
       return truthy(v[1] ?? false) ? wholeBlocks(b) : b;
@@ -2074,6 +2076,39 @@ function wholeBlocks(bs) {
   return out;
 }
 
+// A fence's info (a ``` line; one with more backticks in it is code in a paragraph).
+const fenceOf = (t) => (t.startsWith("```") && !t.slice(3).includes("`") ? t.slice(3) : null);
+
+// `md_doc(text)`: a Markdown text's blocks, as `markdown` draws them (as md.rs doc)
+function mdDoc(text) {
+  const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+  const trim = (s) => s.replace(RUST_SPACE, "");
+  const whole = (ls) => wholeBlocks(mdBlocks(ls));
+  let open = -1;
+  lines.forEach((l, i) => {
+    if (fenceOf(trim(l)) !== null) open = open >= 0 ? -1 : i;
+  });
+  const all = open < 0 ? whole(lines) : [...whole(lines.slice(0, open)), { kind: "para", text: trim(lines[open]), level: 0, literal: true }, ...whole(lines.slice(open + 1))];
+  const out = [];
+  // a quote's empty line parts its paragraphs
+  let parted = false;
+  for (const b of all) {
+    const last = out[out.length - 1];
+    if (b.kind === "quote" && b.text === "") {
+      parted = true;
+      continue;
+    }
+    if (b.kind === "blank" && (!last || last.kind === "blank")) continue;
+    const cut = parted;
+    parted = false;
+    const on = last && (b.kind === "para" ? ["para", "list", "task", "quote"].includes(last.kind) : b.kind === "quote" && last.kind === "quote");
+    if (on && !cut && !b.literal && !last.literal) last.text = `${last.text} ${b.text}`;
+    else out.push(b);
+  }
+  if (out[out.length - 1]?.kind === "blank") out.pop();
+  return out;
+}
+
 // `md_blocks(lines)`: a Markdown text's lines as rows (as md.rs blocks)
 function mdBlocks(lines) {
   const out = [];
@@ -2082,7 +2117,7 @@ function mdBlocks(lines) {
   let fence = null;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i], t = trim(l);
-    if (t.startsWith("```")) {
+    if (fenceOf(t) !== null) {
       fence = fence !== null ? null : trim(t.slice(3));
       continue;
     }
@@ -2156,14 +2191,28 @@ export function mdRuns(s) {
       continue;
     }
     if (ch === "`") {
-      let j = i + 1;
-      while (j < n && c[j] !== "`") j++;
+      // as many backticks as opened it close it; not closed, they are letters
+      const ticks = (from) => {
+        let k = from;
+        while (k < n && c[k] === "`") k++;
+        return k - from;
+      };
+      const k = ticks(i);
+      let j = i + k;
+      while (j < n) {
+        const m = ticks(j);
+        if (m === k) break;
+        j += m || 1;
+      }
       if (j < n) {
         flush();
-        out.push({ ...marks(cur), text: c.slice(i + 1, j).join(""), mono: true });
-        i = j + 1;
-        continue;
+        out.push({ ...marks(cur), text: c.slice(i + k, j).join(""), mono: true });
+        i = j + k;
+      } else {
+        cur.text += "`".repeat(k);
+        i += k;
       }
+      continue;
     }
     if (ch === "[") {
       let k = i + 1;
@@ -3631,6 +3680,10 @@ export function wrapLines(s, w) {
 function wrapPx(s, n, w) {
   if (has(n, "mono")) return wrapLines(s, Math.max(1, Math.floor(w / perChar(s, n))));
   const room = w * 0.96;
+  // `md` runs in bold or code: each letter as wide as its run draws it
+  if (n.runs?.some((r) => r.b || r.mono) && n.runs.map((r) => r.text).join("") === s) {
+    return wrapLetters(s, n.runs.flatMap((r) => [...r.text].map((ch) => lettersWidth(ch, fontSizeOf(n), !!r.mono, boldOf(n) || !!r.b))), room);
+  }
   const fits = (x) => lettersWidth(x, fontSizeOf(n), false, boldOf(n)) <= room;
   const out = [];
   for (const para of s.split("\n")) {
@@ -3654,6 +3707,37 @@ function wrapPx(s, n, w) {
     out.push(line);
   }
   return out;
+}
+// A text's lines, each letter of the width given (as layout.rs wrap_letters)
+function wrapLetters(s, widths, room) {
+  const cs = [...s], sums = [0], out = [];
+  for (const w of widths) sums.push(sums[sums.length - 1] + w);
+  const fits = (a, b) => sums[b] - sums[a] <= room;
+  const text = (a, b) => cs.slice(a, b).join("");
+  let a = 0, b = 0, i = 0;
+  for (;;) {
+    let j = i;
+    while (j < cs.length && cs[j] !== " " && cs[j] !== "\n") j++;
+    if (b > a && !fits(a, j)) {
+      out.push(text(a, b));
+      a = i;
+    } else if (b === a) a = i;
+    b = j;
+    // a word longer than the line: cut where it no longer fits
+    while (!fits(a, b)) {
+      let k = 1;
+      while (a + k < b && fits(a, a + k + 1)) k++;
+      if (a + k >= b) break;
+      out.push(text(a, a + k));
+      a += k;
+    }
+    if (j === cs.length || cs[j] === "\n") {
+      out.push(text(a, b));
+      a = b = j + 1;
+    }
+    if (j === cs.length) return out;
+    i = j + 1;
+  }
 }
 const fontSizeOf = fontSize;
 const boldOf = (n) => has(n, "strong");

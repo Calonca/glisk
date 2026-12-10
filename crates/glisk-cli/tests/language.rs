@@ -54,7 +54,7 @@ fn conflicting_uses_name_both_places() {
 
 #[test]
 fn errors_have_line_and_column() {
-    assert_eq!(first_error("column\n  imge $p\n"), "2:3 no element `imge` (did you mean `image`?): there are text, image, row, column, stack, bar, chart, button, toggle, chip, icon, dot, for, list, key, use, if, canvas, popover, diff, rect, circle, line, path, poly, label");
+    assert_eq!(first_error("column\n  imge $p\n"), "2:3 no element `imge` (did you mean `image`?): there are text, image, row, column, stack, bar, chart, button, toggle, chip, icon, dot, for, list, key, use, if, canvas, popover, diff, markdown, rect, circle, line, path, poly, label");
     assert!(first_error("text $a strng\n").starts_with("1:9 no property `strng` (did you mean `strong`?)"));
     assert!(first_error("text $a gap 4\n").starts_with("1:9 `gap N` is written `gap=N`"));
     assert!(first_error("text $a gap=4\n").starts_with("1:9 `gap` is for rows and columns, not `text`"), "{}", first_error("text $a gap=4\n"));
@@ -65,7 +65,7 @@ fn errors_have_line_and_column() {
     assert_eq!(first_error("column\n\ttext $a\n"), "2:1 a tab: use spaces");
     assert_eq!(first_error("bar $a +\n"), "1:9 a value is expected, but the line ends");
     assert_eq!(first_error("if $a = 1\n  text $b\n"), "1:7 `=` sets a state (in `on`); to compare, write `==`");
-    assert_eq!(first_error("text foo($a)\n"), "1:6 no function `foo`: there are len, sum, max, min, round, when, past, starts, slice, take, skip, reverse, unique, sort, filter, count, index, group, flatten, walk, keys, entries, has, split, join, ends, contains, lower, upper, trim, string, number, replace, substring, pad, date, day, clock, weekday, days, map, merge, concat, random, local, measure, fit, by, floor, ceil, justify, md_blocks, get, abs, sqrt, mark, lanes, fixed, pack");
+    assert_eq!(first_error("text foo($a)\n"), "1:6 no function `foo`: there are len, sum, max, min, round, when, past, starts, slice, take, skip, reverse, unique, sort, filter, count, index, group, flatten, walk, keys, entries, has, split, join, ends, contains, lower, upper, trim, string, number, replace, substring, pad, date, day, clock, weekday, days, map, merge, concat, random, local, measure, fit, by, floor, ceil, justify, md_blocks, md_doc, get, abs, sqrt, mark, lanes, fixed, pack");
 }
 
 #[test]
@@ -1403,4 +1403,33 @@ fn a_diff_names_what_it_compares() {
     assert!(first_error("list f in $fs\n  diff dir=$dir range=f\n").contains("a diff in a list's row"));
     // the data's form: files a list, the toggles true/false
     assert_eq!(shape("diff dir=$dir range=$r files=$fs side=$s\n"), "dir: text\nfs: a list\nr: text\ns: true/false\n");
+}
+
+#[test]
+fn markdown_is_a_column_of_its_blocks() {
+    let src = "state url = \"\"\ncolumn\n  markdown $body on_click: set url = ev.url\n  text url\n";
+    assert!(errors(src).is_empty(), "{:?}", errors(src));
+    assert_eq!(shape("markdown $body\n"), "body: text or a number\n");
+    let p = prepare(src, &Value::obj(vec![("body", Value::s("# Title\n\nSome **bold**\ntext\n\n- a\n- b\n\n```\nlet x\n```\n**open"))]), &Value::Null).unwrap();
+    let t = glisk::text::render(&p.tree, 60, false);
+    for part in ["Title", "Some bold text", "• a", "• b", "let x", "**open"] {
+        assert!(t.contains(part), "{part} in:\n{t}");
+    }
+    // in a list's row it is drawn too; it takes a column's properties and no children
+    assert!(errors("list r in $rows\n  markdown r.body\n").is_empty(), "{:?}", errors("list r in $rows\n  markdown r.body\n"));
+    assert!(errors("markdown $b gap=10 width=200 padding=4\n").is_empty());
+    assert!(first_error("markdown $b\n  text \"a\"\n").contains("`markdown` has no children"));
+    assert!(first_error("markdown\n").contains("a value is expected"));
+}
+
+#[test]
+fn bold_and_code_wrap_at_their_own_width() {
+    let lines = |t: &str| {
+        let src = "list r in $rows\n  text r md white-space=\"normal\"\n";
+        let data = Value::obj(vec![("rows", Value::List(vec![Value::s(t)]))]);
+        let env = glisk::bind::Env { width: Some(260.0), ..Default::default() };
+        glisk::prepare_env(src, &data, &Value::Null, env).unwrap().tree.to_value().to_json().matches("\\n").count()
+    };
+    let words = "illicit little lilt ".repeat(6);
+    assert!(lines(&format!("`{}`", words.trim())) > lines(words.trim()));
 }

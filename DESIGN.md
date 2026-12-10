@@ -34,6 +34,9 @@ text <value> [strong|muted|big|small|good|bad|warn|accent|mono|right|strike] [wi
                                     with its list's sideways scroll
      [md [on_click: …]]             md: inline markdown (bold, italic, `code`, ~~strike~~, links);
                                     on_click: what a link does, `ev.url` its url
+markdown <value> [on_click: …]   a whole Markdown text (a pull request's body): headings,
+                                paragraphs, lists, quotes, code blocks, tables; on_click: what a
+                                link does, `ev.url` its url; otherwise a column's properties
 image <path> [width=N] [height=N] [pan]   pan: as wide as its place (or its width), 240 tall
                                 (or its height), the picture fitted; dragged it pans, the wheel
                                 zooms about the pointer (fit to 8×), a double click fits
@@ -399,7 +402,7 @@ list t, i in items
   as they are), and `\*` keeps a mark literal. A link is drawn in the accent, underlined; it does
   the text's `on_click` with `ev.url` its url (`text line md white-space="normal" on_click: run
   open ev.url`, `on_click: set url = ev.url`), and without a hook it is only drawn; glisk itself never opens anything. Block markdown (headings,
-  lists, quotes) goes line by line: `if starts(line, "## ")`. Not inside one text: headings, lists,
+  lists, quotes) is the `markdown` element. Not inside one text: headings, lists,
   tables, images, raw HTML (literal). A link's click is not allowed in a list's row (the row is
   clicked as a whole; its marks are drawn there).
 - **Thumbnails**: `image p.path width=(cw) height=(h) on_click: set pick = i` is clicked as a button is, also
@@ -567,6 +570,11 @@ list t, i in items
   `lang` its info, so `text b.text mono code=b.lang`), table (`cells`; `header` on the row over
   `|---|`), rule, blank. Each row is drawn by its kind with `if b.kind == "heading"` / `else if …`.
   `code=` takes a file name or a language's name (`py`, `python`, `rust`, `sh`).
+- **A whole Markdown text**: `markdown $body` draws it: a column of the elements its blocks are
+  (a `for` over `md_doc($body)`, its texts `md`), so a host binds, measures and draws it as any
+  other. A paragraph's lines are one, a blank line parts two; a mark or a fence that never closes
+  is shown as it is. `md_doc(text)` gives the blocks `md_blocks(lines, true)` does, from one text,
+  to draw them another way.
 - **Notes (a Markdown file)**: `md_blocks($lines, true)`, a block a row: a code block as one
   block (`lines`) and a table as one (`rows`: `{cells, header}`, `align` per column from its
   `|:--|:-:|--:|` line), each in its own `row overflow-x="auto"`, so a long line or a wide table scrolls
