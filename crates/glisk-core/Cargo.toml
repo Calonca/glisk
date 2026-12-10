@@ -1,0 +1,12 @@
+[package]
+name = "glisk-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Glisk core: parse, check, bind, layout, terminal text, and JS codegen"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
