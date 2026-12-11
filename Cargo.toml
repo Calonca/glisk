@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/glisk-core"]
+members = ["crates/glisk-core", "crates/glisk-cli", "crates/glisk-wasm"]
 resolver = "2"
 
 [workspace.package]

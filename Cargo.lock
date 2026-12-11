@@ -3,5 +3,19 @@
 version = 4
 
 [[package]]
+name = "glisk"
+version = "0.1.0"
+dependencies = [
+ "glisk-core",
+]
+
+[[package]]
 name = "glisk-core"
 version = "0.1.0"
+
+[[package]]
+name = "glisk-wasm"
+version = "0.1.0"
+dependencies = [
+ "glisk-core",
+]

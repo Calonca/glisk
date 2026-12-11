@@ -1,0 +1,13 @@
+[package]
+name = "glisk-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Glisk WASM target"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+glisk-core = { path = "../glisk-core" }
