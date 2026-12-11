@@ -968,9 +968,9 @@ passes may not either: a value never becomes an option of the program (`--branch
 is refused). The values are also in the data under their names, so the layout shows them.
 
 **Output that is not JSON** is read as the command says, not transformed:
-`{"run": [...], "read": "text" | "lines" | "columns" | "diff", "columns": ["hash", "time:number",
+`{"run": [...], "read": "text" | "lines" | "columns" | "records" | "diff", "columns": ["hash", "time:number",
 "subject"], "cwd": "{dir}"}`. `columns` splits each line at tabs, the last column taking the rest;
-`:number` reads that column as a number (a short hash of digits stays text). `diff` reads a unified
+`:number` reads that column as a number (a short hash of digits stays text). `records` is the same with each record ending in a NUL (`git log -z --format=%h%x09%s%x09%b`), so the last column may hold lines and tabs (a commit's message body). `diff` reads a unified
 diff (`git diff`, `git show --format= --patch`) into what a diff viewer draws: `files` (`path dir
 name old_path status added removed`, its rows `row` to `end`, side by side `split_row` to
 `split_end`, and `stop`, its bar's index in `stops`; in the order a file list shows them, folders

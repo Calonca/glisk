@@ -691,6 +691,10 @@ fn plans_and_builds_for_a_host() {
     let j = Package::from_value(&json(r#"{"run":{"log":{"run":["cat","log"],"read":"jsonl"}}}"#).unwrap()).unwrap();
     assert_eq!(j.build_source(&Default::default(), &[out(0, "{\"level\":\"warn\",\"msg\":\"frost\"}\n\n[1,2]\n{oops\n\"tail\"")], None).unwrap().to_json(), r#"{"log":[{"level":"warn","msg":"frost"},[1,2],{"error":"a key in quotes is expected","line":4},"tail"]}"#);
     assert_eq!(Package::from_value(&j.to_value()).unwrap(), j);
+    // records: each ends with a NUL (`git log -z`), so the last column keeps its lines and tabs
+    let rc = Package::from_value(&json(r#"{"run":{"log":{"run":["git","log","-z"],"read":"records","columns":["hash","body"]}}}"#).unwrap()).unwrap();
+    assert_eq!(rc.build_source(&Default::default(), &[out(0, "a1\tline one\n\tand two\n\0\nb2\t\0")], None).unwrap().to_json(), r#"{"log":[{"body":"line one\n\tand two","hash":"a1"},{"body":"","hash":"b2"}]}"#);
+    assert_eq!(Package::from_value(&rc.to_value()).unwrap(), rc);
     // an action: the button's values go after the last step's words
     assert_eq!(p.plan_action("show", &["a1".into()], &vals).unwrap()[0].run, ["git", "show", "a1"]);
     assert!(p.plan_action("show", &["--output=/tmp/x".into()], &vals).unwrap_err().contains("may not become an option"));
@@ -708,7 +712,7 @@ fn plans_and_builds_for_a_host() {
         (r#"{"actions":{"a":{"run":["x"],"data":true,"into":"d"}}}"#, "not both"),
         (r#"{"actions":{"a":{"answer":true,"into":"d"}}}"#, "it runs none"),
         (r#"{"actions":{"a":{"steps":[["x"],["y"]],"read":"text"}}}"#, "go in each step"),
-        (r#"{"run":{"run":["x"],"read":"csv"}}"#, "json, jsonl, text, lines, columns, diff, diff-stat or paths"),
+        (r#"{"run":{"run":["x"],"read":"csv"}}"#, "json, jsonl, text, lines, columns, records, diff, diff-stat or paths"),
         (r#"{"run":{"run":["x"],"read":"columns"}}"#, "needs \"columns\""),
         (r#"{"run":{"run":["x"],"read":"columns","columns":["a b"]}}"#, "is not a name"),
     ] {

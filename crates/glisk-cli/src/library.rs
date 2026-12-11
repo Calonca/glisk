@@ -283,6 +283,9 @@ pub enum Read {
     Lines,
     /// A list of records, one per line, split at tabs into these columns; `true`: read as a number.
     Columns(Vec<(String, bool)>),
+    /// The same, but records end with a NUL (`git log -z`), so the last column may hold lines
+    /// and tabs (a commit's message body).
+    Records(Vec<(String, bool)>),
     /// A unified diff made into files and rows: [`crate::diff`].
     Diff,
     /// `git diff --raw --numstat -M -z` made into the diff's files and their counts, without
@@ -396,9 +399,9 @@ fn command(v: &Value, what: &str) -> Result<Command, String> {
         Some(Some("jsonl")) => Read::Jsonl,
         Some(Some("paths")) => Read::Paths,
         Some(Some("images")) => Read::Images,
-        Some(Some("columns")) => {
+        Some(Some(r @ ("columns" | "records"))) => {
             let Some(Value::List(cols)) = m.get("columns") else {
-                return Err(format!("{what}: \"read\": \"columns\" needs \"columns\": [\"name\", \"time:number\", ...]"));
+                return Err(format!("{what}: \"read\": \"{r}\" needs \"columns\": [\"name\", \"time:number\", ...]"));
             };
             let mut out = Vec::new();
             for c in cols {
@@ -415,12 +418,12 @@ fn command(v: &Value, what: &str) -> Result<Command, String> {
             if out.is_empty() {
                 return Err(format!("{what}.columns: name at least one column"));
             }
-            Read::Columns(out)
+            if r == "records" { Read::Records(out) } else { Read::Columns(out) }
         }
-        _ => return Err(format!("{what}.read is json, jsonl, text, lines, columns, diff, diff-stat or paths")),
+        _ => return Err(format!("{what}.read is json, jsonl, text, lines, columns, records, diff, diff-stat or paths")),
     };
-    if m.contains_key("columns") && !matches!(read, Read::Columns(_)) {
-        return Err(format!("{what}: \"columns\" goes with \"read\": \"columns\""));
+    if m.contains_key("columns") && !matches!(read, Read::Columns(_) | Read::Records(_)) {
+        return Err(format!("{what}: \"columns\" goes with \"read\": \"columns\" or \"records\""));
     }
     let cwd = match m.get("cwd") {
         None => None,
@@ -445,8 +448,8 @@ fn command_value(c: &Command) -> Value {
         Read::Jsonl => p.push(("read", Value::s("jsonl"))),
         Read::Paths => p.push(("read", Value::s("paths"))),
         Read::Images => p.push(("read", Value::s("images"))),
-        Read::Columns(cols) => {
-            p.push(("read", Value::s("columns")));
+        Read::Columns(cols) | Read::Records(cols) => {
+            p.push(("read", Value::s(if matches!(c.read, Read::Records(_)) { "records" } else { "columns" })));
             p.push(("columns", Value::List(cols.iter().map(|(n, num)| Value::s(if *num { format!("{n}:number") } else { n.clone() })).collect())));
         }
     }
@@ -580,9 +583,15 @@ impl Command {
                     .map(|(i, l)| crate::json::parse(l).unwrap_or_else(|e| Value::obj(vec![("error", Value::s(e.msg)), ("line", Value::Num((i + 1) as f64))])))
                     .collect(),
             )),
-            Read::Columns(cols) => {
+            Read::Columns(cols) | Read::Records(cols) => {
                 let mut rows = Vec::new();
-                for (n, line) in lines().into_iter().enumerate() {
+                // records: each ends with a NUL; a newline at a record's start or end is git's
+                let recs: Vec<&str> = if matches!(self.read, Read::Records(_)) {
+                    text.split('\0').map(|r| r.trim_matches('\n')).filter(|r| !r.is_empty()).collect()
+                } else {
+                    lines()
+                };
+                for (n, line) in recs.into_iter().enumerate() {
                     let mut parts = line.splitn(cols.len(), '\t');
                     let mut rec = BTreeMap::new();
                     for (name, num) in cols {
@@ -853,7 +862,7 @@ impl Package {
                 Read::Jsonl => format!("{s} (JSON lines)"),
                 Read::Paths => format!("{s} (paths)"),
                 Read::Images => format!("{s} (images)"),
-                Read::Columns(cols) => format!("{s} (columns {})", cols.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", ")),
+                Read::Columns(cols) | Read::Records(cols) => format!("{s} ({} {})", if matches!(c.read, Read::Records(_)) { "records" } else { "columns" }, cols.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", ")),
             }
         };
         let every = crate::json::fmt_num(self.every.unwrap_or(DEFAULT_EVERY));

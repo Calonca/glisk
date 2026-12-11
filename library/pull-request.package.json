@@ -76,15 +76,17 @@
    "columns": [
     "hash",
     "time:number",
-    "subject"
+    "subject",
+    "body"
    ],
    "cwd": "{dir}",
    "or": [],
-   "read": "columns",
+   "read": "records",
    "run": [
     "git",
     "log",
-    "--format=%h%x09%ct%x09%s",
+    "-z",
+    "--format=%h%x09%ct%x09%s%x09%b",
     "{remote}/{base}..{branch}"
    ]
   },

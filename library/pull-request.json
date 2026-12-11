@@ -8,17 +8,20 @@
   {
    "hash": "b41c2e9",
    "subject": "Warn about frost two days ahead",
-   "time": 1795800000
+   "time": 1795800000,
+   "body": "The notes looked one day ahead, too late to cover seedlings. They now read both days of the\nforecast and warn at 0.5 °C.\n\nThe warning names the bed it is about."
   },
   {
    "hash": "7a03f5d",
    "subject": "Name the frost threshold",
-   "time": 1795790000
+   "time": 1795790000,
+   "body": ""
   },
   {
    "hash": "e29b8c1",
    "subject": "Test the forecast against recorded weeks",
-   "time": 1795700000
+   "time": 1795700000,
+   "body": "A week of recorded forecasts is replayed against the warning, so a change in the\nthreshold shows up as a failing day."
   }
  ],
  "dir": "/home/dev/src/garden-planner",
