@@ -286,6 +286,10 @@ Tab reaches a mod only as an action: bind `tab` and `shift-tab` in a key context
 
 Herdr's `image()` loads only files under its own folder (`$HERDR_APP_HOME`, by default
 `~/.config/herdr-app`). The `image` option maps each `path` from the data to such a place.
+A picture without a click is shown large when clicked: render.js opens a Herdr dialog with the mod
+named by the `viewer` option (`"glisk"`), so the glisk mod must be installed beside the host's;
+the dialog gets that mapped path as `props().picture`, and calls `onViewerClose(cx)` when it closes
+so the host can return keyboard focus to itself.
 - A host that keeps pictures with its own records copies them under Herdr's folder when the
   record is made; the stored data then names those copies, and `image` maps them.
 - The standalone `glisk` mod copies pictures at absolute paths into `.glisk-cache` in

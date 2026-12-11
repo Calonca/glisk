@@ -8,6 +8,8 @@
 //                      listHandle(id) -> a VirtualListScrollHandle the host keeps per list id,
 //                      busy(id) -> true while that button's action runs (drawn pressed, no click),
 //                      image(path) -> path for image(),
+//                      viewer: the mod that shows a clicked picture large ("glisk"; main.js),
+//                      onViewerClose(cx) -> restore focus once that picture dialog closes,
 //                      icon(name) -> path for svg(), default mods/glisk/icons/<name>.svg,
 //                      pans: a Map kept per widget: its lists' sideways scroll, shared (optional),
 //                      room: true when the small form has a height of its own to fill (a pane) })
@@ -43,7 +45,7 @@
 
 import { div, image, svg, PathBuilder, View } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, InputState, Input, TextareaState, Textarea, Popup } from "gpui-base";
-import { theme, settings, fonts } from "herdr";
+import { theme, settings, fonts, openOverlay, shared } from "herdr";
 import { fillToLists, rowButtonAt, inputHeight, insets, inBand, ROW_SIDES, lettersWidth } from "./rt.js";
 import { findDiff } from "./diff_view.js";
 export { DiffView, DiffCtrl, isDiffNode, findDiff } from "./diff_view.js";
@@ -991,6 +993,8 @@ function node(n, t, opts, parent = "column") {
 }
 
 function nodeEl(n, t, opts, parent = "column") {
+  // (what is in a clicked box or list row, or hangs a menu: a picture there leaves the click to it)
+  if (clickable(n) && !opts.inClick && ["row", "column", "stack", "popover", "item"].includes(n.k)) opts = { ...opts, inClick: true };
   const kids = () => (n.kids ?? []).map((k) => node(k, t, opts, n.k));
   // a bar or chart without a width stretches along its row, or across its column
   const fill = (e) => (n.w ? e.flex_none().w(n.w) : parent === "row" ? e.flex_1() : e.w_full());
@@ -1116,7 +1120,8 @@ function nodeEl(n, t, opts, parent = "column") {
         const top = at != null && handle ? rowTops(n)[at] - handle.offset().y : null;
         const b = p ? rowButtonAt(r, p.width - ROW_SIDES, p.x - 6, measured, top != null ? p.y - top : null) : null;
         if (b) {
-          if (clickable(b) && !opts.busy?.(b.id)) click(b, opts, cx);
+          if (b.k === "image" && !clickable(b)) showLarge(b, opts, cx);
+          else if (clickable(b) && !opts.busy?.(b.id)) click(b, opts, cx);
           return;
         }
         if (clickable(r) && !opts.busy?.(r.id)) click(r, opts, cx);
@@ -1251,6 +1256,10 @@ function nodeEl(n, t, opts, parent = "column") {
       if (clickable(n) && !opts.busy?.(n.id)) {
         el = el.cursor_pointer().hover((s) => s.opacity(0.85));
         if (!opts.inRow) el = el.id(n.id).on_click((_e, cx) => click(n, opts, cx));
+      } else if (!clickable(n) && !opts.inClick) {
+        // no click of its own, nor of what it is in: a click shows it large
+        el = el.cursor_pointer().hover((s) => s.opacity(0.85));
+        if (!opts.inRow) el = el.id(n.id).on_click((_e, cx) => showLarge(n, opts, cx));
       }
       return el;
     }
@@ -1654,6 +1663,37 @@ function panRow(n, kids, opts, t) {
   }
   return el;
 }
+
+// A picture clicked, shown large: a dialog over Herdr's window (Escape or a press beside the
+// picture closes it) with the glisk mod in it (main.js, `picture`), which draws it as
+// `image … pan`. Any host of render.js opens the same one: the picture's path is under Herdr's
+// own folder already, copied there by the host, from another machine too.
+let openLarge = null;
+function showLarge(n, opts, cx) {
+  const id = openOverlay({ mod: opts.viewer ?? "glisk", kind: "dialog", frame: "none", width: 0.94, height: 0.92, props: { picture: opts.image ? opts.image(n.path) : n.path } });
+  openLarge = id;
+  const onClose = opts.onViewerClose;
+  if (!onClose || !cx) return;
+  cx.spawn(async (cx) => {
+    try {
+      for (;;) {
+        await cx.sleep(30);
+        if (openLarge !== id) return;
+        if (shared("glisk:picture:closed") === id) {
+          openLarge = null;
+          onClose(cx);
+          return;
+        }
+      }
+    } catch (_) {}
+  });
+}
+// The dialog's view of a picture `w` × `h` pixels big: fitted, with a press beside it given to
+// `onBeside`.
+export function pictureView(path, [w, h], opts) {
+  return imagePanEl({ k: "image", id: "picture", path, pan: true, pixels: [w, h], css: { flex: 1, "min-width": 0 } }, opts, look(theme()), false);
+}
+
 function imagePanEl(n, opts, t, inRow) {
   const form = formOf(opts), boxW = form.canvasW;
   const views = opts.views ?? form.views;
@@ -1694,7 +1734,7 @@ function imagePanEl(n, opts, t, inRow) {
     views.set(key, { ...v, z, seen: views.get(key)?.seen ?? view.seen });
     if (n.zoom && z !== n.zoom.value) opts.onSet?.(n.zoom.state, z, cx);
   };
-  let el = div().id(n.id).relative().when(fillsHeight, (e) => e.flex_1().min_h(n.h ?? 120)).when(!fillsHeight, (e) => e.h(H)).rounded(4).overflow_hidden().bg(t.raised).cursor_pointer()
+  let el = div().id(n.id).relative().when(fillsHeight, (e) => e.flex_1().min_h(n.h ?? 120)).when(!fillsHeight, (e) => e.h(H)).overflow_hidden().when(!opts.onBeside, (e) => e.rounded(4).bg(t.raised)).cursor_pointer()
     .when(n.w != null, (e) => e.flex_none().w(n.w)).when(n.w == null && inRow, (e) => e.flex_1().min_w(0)).when(n.w == null && !inRow, (e) => e.w_full())
     .on_size_change((size, cx) => {
       const w = size.width / zoomOf(), h = size.height / zoomOf();
@@ -1707,6 +1747,10 @@ function imagePanEl(n, opts, t, inRow) {
     });
   if (W > 0) el = el.child(image(path).absolute().left(leftOf(view)).top(topOf(view)).w(pw0 * view.k).h(ph0 * view.k));
   return el.on_mouse_down("left", (e, cx) => {
+    if (opts.onBeside && e.local_position && W > 0) {
+      const x = e.local_position.x / zoomOf() - leftOf(view), y = e.local_position.y / zoomOf() - topOf(view);
+      if (x < 0 || y < 0 || x > pw0 * view.k || y > ph0 * view.k) return opts.onBeside(cx);
+    }
     if (e.click_count === 2) {
       imagePress = null;
       // a double click fits; with `pixels`, from fitted it shows 100% about the pointer

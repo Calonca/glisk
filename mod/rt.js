@@ -3921,6 +3921,7 @@ function intrinsicContent(n) {
 // The button or clicked image of a list's row at x (and y, from the row's top, when given): a
 // virtual list's rows hold no handlers, so the list's click finds it (a gallery's grid of
 // thumbnails in one row: rows of pictures in a column).
+const asks = (n) => !!(n.set?.length || n.run || n.send != null || n.expand || n.copy != null);
 export function rowButtonAt(item, width, x, measure = null, y = null) {
   const widths = new Map();
   drawn = measure;
@@ -3946,7 +3947,8 @@ export function rowButtonAt(item, width, x, measure = null, y = null) {
       if (x >= x0 && x < x0 + w && inY(n)) hit = linkAt(n, x - x0, y == null ? 0 : y - (placed.get(n.id)?.y ?? 0), measure);
       return;
     }
-    if (n.k === "button" || (n.k === "image" && (n.set || n.run || n.send != null || n.expand))) {
+    // (an image without a click is shown large by the host, unless the row itself is clicked)
+    if (n.k === "button" || (n.k === "image" && (asks(n) || !asks(item)))) {
       if (x >= x0 && x < x0 + w && inY(n)) hit = n;
       return;
     }

@@ -853,6 +853,29 @@ if(el.closest(".cv[data-pan]")){clearTimeout(later);if(ev.detail<2)later=setTime
 // an input's Enter: the box as it was when pressed (bound with the text typed)
 root.addEventListener("glisk-enter",(ev)=>act(ev.detail))})();"#;
 
+/// A picture with no click of its own, nor of what it is in, is shown large when clicked: a dialog
+/// over the page, the picture fitted; the wheel zooms about the pointer (fit to 8×), a drag pans,
+/// a double click fits, Escape or a click beside it closes.
+const LARGE_SCRIPT: &str = r#"(()=>{const root=document.currentScript.parentElement;
+const mine=(t)=>{const i=t.closest?.("img");return i&&root.contains(i)&&!i.closest(".ip,dialog,button,a,[data-set],[data-send],[data-run],[data-expand],[data-copy]")?i:null};
+root.addEventListener("pointerover",(ev)=>{const i=mine(ev.target);if(i)i.style.cursor="zoom-in"});
+root.addEventListener("click",(ev)=>{const i=mine(ev.target);if(i)open(i)});
+const open=(i)=>{const d=document.createElement("dialog"),g=new Image();
+d.style.cssText="position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;padding:0;overflow:hidden;background:rgb(0 0 0/.85);touch-action:none";
+const nw=i.naturalWidth||i.width||1,nh=i.naturalHeight||i.height||1;let k=1,x=0,y=0,p=null,moved=false;
+const put=()=>{const W=innerWidth,H=innerHeight,f=Math.min(W*.94/nw,H*.92/nh)*k,w=nw*f,h=nh*f;
+x=w<=W?(W-w)/2:Math.max(W-w,Math.min(0,x));y=h<=H?(H-h)/2:Math.max(H-h,Math.min(0,y));
+g.style.cssText=`position:absolute;max-width:none;border-radius:0;left:${x}px;top:${y}px;width:${w}px;height:${h}px;cursor:${k>1?"grab":"default"}`};
+g.src=i.currentSrc||i.src;g.alt=i.alt;g.draggable=false;d.append(g);root.append(d);put();
+d.addEventListener("wheel",(ev)=>{ev.preventDefault();const n=Math.max(1,Math.min(8,k*Math.exp(-ev.deltaY*.002)));x=ev.clientX-(ev.clientX-x)*n/k;y=ev.clientY-(ev.clientY-y)*n/k;k=n;put()},{passive:false});
+d.addEventListener("pointerdown",(ev)=>{ev.stopPropagation();moved=false;if(ev.button===0){p={x:ev.clientX-x,y:ev.clientY-y,a:ev.clientX,b:ev.clientY};d.setPointerCapture(ev.pointerId)}});
+d.addEventListener("pointermove",(ev)=>{if(!p)return;if(Math.hypot(ev.clientX-p.a,ev.clientY-p.b)>3)moved=true;x=ev.clientX-p.x;y=ev.clientY-p.y;put()});
+d.addEventListener("pointerup",()=>{p=null});
+d.addEventListener("click",(ev)=>{ev.stopPropagation();const r=g.getBoundingClientRect();if(!moved&&(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom))d.close()});
+d.addEventListener("dblclick",(ev)=>{ev.stopPropagation();k=1;put()});
+d.addEventListener("keydown",(ev)=>ev.stopPropagation());
+addEventListener("resize",put);d.addEventListener("close",()=>{removeEventListener("resize",put);d.remove()});d.showModal()}})();"#;
+
 /// Sideways scroll of a list with `data-scroll` (its longest line in characters): shift+wheel or a
 /// sideways swipe over it, and ←/→ while the widget has the focus (8 characters), move its texts
 /// that scroll (`.sp`) by whole characters, as diff-js does; the offset is kept per list.
@@ -947,6 +970,9 @@ pub fn page(tree: &Node, checked: &crate::check::Checked, data: &Value, state: &
     if !tree.keys.is_empty() {
         let _ = write!(o, "<script>{KEY_SCRIPT}</script>");
     }
+    if has_images(&checked.widget.root) {
+        let _ = write!(o, "<script>{LARGE_SCRIPT}</script>");
+    }
     if canvases(tree) {
         let _ = write!(o, "<script>{FIXED_SCRIPT}</script>");
     }
@@ -968,6 +994,19 @@ fn draws_icons(es: &[crate::syntax::Elem]) -> bool {
             || draws_icons(&e.kids)
             || match &e.kind {
                 Kind::If { otherwise, .. } => draws_icons(otherwise),
+                _ => false,
+            }
+    })
+}
+
+/// Whether a widget has an image that does not pan (clicked, it is shown large).
+fn has_images(es: &[crate::syntax::Elem]) -> bool {
+    use crate::syntax::Kind;
+    es.iter().any(|e| {
+        (matches!(e.kind, Kind::Image(_)) && !e.props.pan)
+            || has_images(&e.kids)
+            || match &e.kind {
+                Kind::If { otherwise, .. } => has_images(otherwise),
                 _ => false,
             }
     })

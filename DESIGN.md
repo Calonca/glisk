@@ -407,6 +407,10 @@ list t, i in items
   clicked as a whole; its marks are drawn there).
 - **Thumbnails**: `image p.path width=(cw) height=(h) on_click: set pick = i` is clicked as a button is, also
   inside a list's row (a grid of pictures in one row: each finds its own click). Not with `pan`.
+- **Any picture is shown large when clicked**, without asking: an `image` with no `on_click` (and
+  not inside a row, column, stack or list row that has one, whose click it is) opens over
+  everything: the wheel zooms about the pointer, a drag pans, a double click fits (or, from
+  fitted in Herdr, shows its own pixels), Escape or a click beside it closes. A terminal has none.
 - **A picture to look into**: `image "images/{$pics[picked]}" pan height=400` (a gallery's
   big view). The host keeps the view by the image and its picture, so the next picture starts
   fitted, and never lets an edge into the box. Not in a list's row (a drag there scrolls the

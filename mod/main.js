@@ -9,6 +9,7 @@
 //   timing   log the time from a click to the new render (for measuring)
 //   tree     a shown tree already made (`glisk herdr ... > tree.json`): drawn without the program
 // props().dir (set by the mod bench) is a folder whose glisk.json holds the same keys.
+// props().picture is a picture to show large, alone (a dialog render.js opens for a clicked one).
 // props() {dir, glisk, state} (a mod bench: a test host that runs this file on its own): the
 // run folder is a library of one widget, `mod`; the glisk program runs there with it as its
 // library (the package's relative paths are the run's), its source again every `every` seconds;
@@ -37,10 +38,10 @@
 // full screen all of them, else only the arrows and page keys. A host with an agent (facts)
 // passes its own onSend to renderTree.
 
-import { View, div } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, VirtualListScrollHandle } from "gpui-base";
-import { exec, props, readTextFile, writeTextFile, theme, appHome, checking, settings, home } from "herdr";
-import { DiffView, DiffCtrl, findDiff, CanvasView, ownCanvas, userMoved, userMoves, toEnd, renderTree, rowsWanted, handleKey, tabTo, syncLists, syncInputs, followedAtEnd, listEnds, noteFollowEnds, findNode, clickNode, dragRoot, dragPreview, dragging, cancelDrag } from "./render.js";
+import { exec, props, closeOverlay, setShared, readTextFile, writeTextFile, theme, appHome, checking, settings, home } from "herdr";
+import { DiffView, DiffCtrl, findDiff, CanvasView, ownCanvas, userMoved, userMoves, toEnd, pictureView, renderTree, rowsWanted, handleKey, tabTo, syncLists, syncInputs, followedAtEnd, listEnds, noteFollowEnds, findNode, clickNode, dragRoot, dragPreview, dragging, cancelDrag } from "./render.js";
 import { bind, warmUp, states, keptStates, forgetUnfinished } from "./rt.js";
 
 // the machine's zone at a time, in seconds east of UTC (`local(t)`)
@@ -106,6 +107,14 @@ export default class Glisk extends View {
     this.busy = new Set();
     this.full = false;
     this.focus = cx.focus_handle();
+    // a clicked picture shown large (render.js showLarge): this view is that dialog, no widget
+    this.picture = props()?.picture ?? null;
+    if (this.picture) {
+      this.openedAt = Date.now();
+      // (the keyboard, for Escape: the widget behind keeps it otherwise)
+      cx.timer.after(1, () => this.focus.focus());
+      return;
+    }
     bindTab(cx);
     // a scroll handle per list, made outside render and kept across trees
     this.handles = new Map();
@@ -951,6 +960,11 @@ export default class Glisk extends View {
       onSet: (s, v, cx) => this.set(s, v, cx), onSets: (sets, cx) => this.setMany(sets, cx), onSend: (m, id) => console.log(`glisk: send ${JSON.stringify(m)} from ${id}`),
       onRun: (action, args, id, cx) => this.run(action, args, id, cx), onExpand: (_id, cx) => { if (!this.full && !this.runDir) this.expand(cx); },
       busy: (id) => this.busy.has(id), full: this.full, listHandle: (id) => this.handles.get(id),
+      viewer: this.bench || this.runDir ? "bench" : "glisk",
+      onViewerClose: () => {
+        const f = this.inputs?.focused ? this.inputs.get(this.inputs.focused)?.input : null;
+        if (f) f.focus(); else this.focus.focus();
+      },
       canvasView: (n) => this.canvasViews?.get(n.id)?.entity ?? null,
       diffView: (n) => this.diffViews?.get(n.id)?.entity ?? null,
       diffCtrl: (id) => this.diffViews?.get(id)?.ctrl ?? null,
@@ -1038,7 +1052,32 @@ export default class Glisk extends View {
     }
   }
 
+  // Runs when the dialog closes (Escape, press beside the picture, or dimmed backdrop): tell the
+  // opener so it can take the keyboard back.
+  async close() {
+    if (this.picture) setShared("glisk:picture:closed", props()?.overlay ?? Date.now());
+  }
+
+  // The picture alone, fitted; its size in pixels is read by drawing it once, unseen, at its own
+  // size. A press beside it closes it (not the second press of the double click that opened it).
+  renderPicture() {
+    const opts = { form: this.form, views: this.views, onBeside: () => { if (Date.now() - this.openedAt > 400) closeOverlay(props().overlay); } };
+    const root = v_flex().size_full().relative().overflow_hidden().track_focus(this.focus).on_key_down((e, cx) => {
+      if (e.key !== "escape") return;
+      cx.stop_propagation();
+      closeOverlay(props().overlay);
+    });
+    if (this.pixels) return root.child(pictureView(this.picture, this.pixels, opts));
+    return root.child(div().absolute().top(0).left(0).opacity(0).child(image(this.picture)).on_size_change((s, cx) => {
+      if (!(s.width > 0 && s.height > 0)) return;
+      const z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
+      this.pixels = [s.width / z, s.height / z];
+      cx.notify();
+    }));
+  }
+
   render(cx) {
+    if (this.picture) return this.renderPicture();
     if (this.clickAt && this.treeMs != null) {
       console.log(`glisk: click to new tree ${this.treeMs} ms, to render ${Date.now() - this.clickAt} ms`);
       this.clickAt = null;
@@ -1055,10 +1094,10 @@ export default class Glisk extends View {
     if (this.error) return root.child(div().text_size(13).text_color(t.muted).child(this.error));
     if (!this.tree) return root;
     root = dragRoot(root, this.treeOpts());
-    const image = (p) => (p.startsWith("/") ? this.cached?.get(p) ?? p : this.bench ? `bench/data/${p}` : p);
+    const picture = (p) => (p.startsWith("/") ? this.cached?.get(p) ?? p : this.bench ? `bench/data/${p}` : p);
     // the mod bench serves the icons from its run folder, Herdr from this mod's folder
     const icon = this.iconPath();
-    const tree = renderTree(this.tree, { ...this.treeOpts(), image, icon, cx, width: this.width > 0 ? this.width : undefined });
+    const tree = renderTree(this.tree, { ...this.treeOpts(), image: picture, icon, cx, width: this.width > 0 ? this.width : undefined });
     // a tree not finished yet (a search's rows so far): a thin line in the top padding says more
     // is coming, so a partial count is not read as the answer
     if (this.tree.unfinished) root = root.relative().child(div().absolute().top(5).left(12).right(12).h(2).rounded(1).bg(t.accent));
