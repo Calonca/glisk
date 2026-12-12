@@ -198,7 +198,7 @@ function nodeHtml(n, icons) {
       const [first, ...rest] = n.kids ?? [];
       const inner = rest.map((k) => node(k, icons)).join("");
       const out = clickAttrs(n);
-      return `<div class="pop${cls}" data-id="${id}"${n.open ? ' data-open=""' : ""}>${first ? node(first, icons) : ""}${n.open ? `<div class="pc">${inner}</div>${out ? `<i hidden class="pout"${out}></i>` : ""}` : ""}</div>`;
+      return `<div class="pop${cls}" data-id="${id}"${n.open ? ' data-open=""' : ""}>${first ? node(first, icons) : ""}${n.open ? `<div class="pc"${rest.some((k) => k.w != null) ? ' style="max-width:90vw"' : ""}>${inner}</div>${out ? `<i hidden class="pout"${out}></i>` : ""}` : ""}</div>`;
     }
     case "row":
       return `<div class="r${n.wrap ? " w" : ""}${cls}" data-id="${id}" style="gap:${px(n.gap)}px;${ws}"${hv}${clickAttrs(n)}>${kids()}${pointed}</div>`;

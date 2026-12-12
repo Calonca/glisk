@@ -2296,6 +2296,15 @@ fn markdown(body: Expr, at: Span, mut props: Props) -> Result<Elem, Diag> {
     if let Some(Kind::For { list, .. }) = kids.first_mut().map(|e| &mut e.kind) {
         *list = Expr { at: body.at, kind: ExprKind::Call("md_doc".into(), vec![body]) };
     }
+    // with a height: a list of its blocks, which scrolls (a long text in a popover)
+    if let Some(i) = props.css.iter().position(|a| a.name == "height" && !matches!(a.value.kind, ExprKind::Text(_))) {
+        props.height = Some(props.css.remove(i).value);
+        if let Some(Elem { kind: Kind::For { var, index, list }, kids: rows, at: fat, .. }) = kids.pop().filter(|e| matches!(e.kind, Kind::For { .. })) {
+            let item = Elem { kind: Kind::List { var, index, list, click: Click::default(), moves: Click::default(), sel: None, drag: None, drop: Click::default() }, at: fat, props, kids: rows };
+            return Ok(item);
+        }
+        return Err(Diag::new(at, "markdown's template starts with its `for`"));
+    }
     Ok(Elem { kind: Kind::Column, at, props, kids })
 }
 

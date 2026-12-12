@@ -437,7 +437,8 @@ fn node_html(n: &Node, o: &mut String) {
                 node(k, o);
             }
             if *open {
-                o.push_str("<div class=\"pc\">");
+                // as wide as a child given a width, within the page
+                o.push_str(if n.kids.iter().skip(1).any(|k| k.width.is_some()) { "<div class=\"pc\" style=\"max-width:90vw\">" } else { "<div class=\"pc\">" });
                 n.kids.iter().skip(1).for_each(|k| node(k, o));
                 o.push_str("</div>");
                 if let Some(c) = &n.click {

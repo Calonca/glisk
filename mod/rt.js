@@ -3547,7 +3547,14 @@ function lineHeight(n) {
 }
 // a letter's width in the font's size (em), measured on what Herdr draws (as layout.rs `em`)
 const NARROW = new Set("iljtfrI.,:;'!|"), WIDE = new Set("mwMW");
+// (kept per letter: the Unicode tests are slow in Herdr's engine, and a long text wraps letter by letter)
+const emKept = new Map();
 function em(c) {
+  let v = emKept.get(c);
+  if (v === undefined) emKept.set(c, (v = emOf(c)));
+  return v;
+}
+function emOf(c) {
   // a line break is the space it replaced (a text split into its lines averages as it did whole)
   if (c === " " || c === "\n") return 0.206;
   if (NARROW.has(c)) return 0.283;
@@ -3684,24 +3691,31 @@ function wrapPx(s, n, w) {
   if (n.runs?.some((r) => r.b || r.mono) && n.runs.map((r) => r.text).join("") === s) {
     return wrapLetters(s, n.runs.flatMap((r) => [...r.text].map((ch) => lettersWidth(ch, fontSizeOf(n), !!r.mono, boldOf(n) || !!r.b))), room);
   }
-  const fits = (x) => lettersWidth(x, fontSizeOf(n), false, boldOf(n)) <= room;
+  const wide = (x) => lettersWidth(x, fontSizeOf(n), false, boldOf(n));
+  const fits = (x) => wide(x) <= room;
+  const space = wide(" ");
   const out = [];
   for (const para of s.split("\n")) {
-    let line = "";
+    // (the line's width added up word by word: measured whole for each word, a long paragraph
+    // took Herdr past its time)
+    let line = "", lineW = 0;
     for (const word of para.split(" ")) {
-      if (line && !fits(`${line} ${word}`)) {
+      const wordW = wide(word);
+      if (line && lineW + space + wordW > room) {
         out.push(line);
         line = "";
       }
+      lineW = line ? lineW + space + wordW : wordW;
       line = line ? `${line} ${word}` : word;
       // a word longer than the line: cut where it no longer fits
-      while (!fits(line)) {
+      while (lineW > room) {
         const cs = [...line];
         let k = 1;
         while (k < cs.length && fits(cs.slice(0, k + 1).join(""))) k++;
         if (k >= cs.length) break;
         out.push(cs.slice(0, k).join(""));
         line = cs.slice(k).join("");
+        lineW = wide(line);
       }
     }
     out.push(line);
@@ -4103,7 +4117,8 @@ function placeContent(n, y, w, screenH, widths) {
     case "popover": {
       const h = n.kids?.length ? place(n.kids[0], y, w, screenH, widths) : 0;
       let cy = y + h + 4;
-      for (const k of (n.kids ?? []).slice(1)) cy += place(k, cy, w, Infinity, widths);
+      // (at its own width when it has one: a long text read in it)
+      for (const k of (n.kids ?? []).slice(1)) cy += place(k, cy, k.w ?? w, Infinity, widths);
       return h;
     }
     case "column": {

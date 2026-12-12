@@ -140,17 +140,22 @@ pub fn wrap_px(s: &str, n: &Node, w: f64) -> Vec<String> {
             return wrap_letters(s, &ws, room);
         }
     }
-    let fits = |x: &str| letters_width(x, size, false, bold) <= room;
+    let wide = |x: &str| letters_width(x, size, false, bold);
+    let fits = |x: &str| wide(x) <= room;
+    let space = wide(" ");
     let mut out = Vec::new();
     for para in s.split('\n') {
-        let mut line = String::new();
+        // (the line's width added up word by word, as rt.js: a long paragraph stays quick there)
+        let (mut line, mut line_w) = (String::new(), 0.0);
         for word in para.split(' ') {
-            if !line.is_empty() && !fits(&format!("{line} {word}")) {
+            let word_w = wide(word);
+            if !line.is_empty() && line_w + space + word_w > room {
                 out.push(std::mem::take(&mut line));
             }
+            line_w = if line.is_empty() { word_w } else { line_w + space + word_w };
             line = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
             // a word longer than the line: cut where it no longer fits
-            while !fits(&line) {
+            while line_w > room {
                 let cs: Vec<char> = line.chars().collect();
                 let mut k = 1;
                 while k < cs.len() && fits(&cs[..k + 1].iter().collect::<String>()) {
@@ -161,6 +166,7 @@ pub fn wrap_px(s: &str, n: &Node, w: f64) -> Vec<String> {
                 }
                 out.push(cs[..k].iter().collect());
                 line = cs[k..].iter().collect();
+                line_w = wide(&line);
             }
         }
         out.push(line);
@@ -653,8 +659,9 @@ fn place_content(n: &Node, x: f64, y: f64, w: f64, depth: usize, l: &mut Layout)
         Shown::Popover { .. } => {
             let h = n.kids.first().map_or(0.0, |k| place(k, x, y, w, depth + 1, l));
             let mut cy = y + h + 4.0;
+            // (at its own width when it has one: a long text read in it)
             for k in n.kids.iter().skip(1) {
-                cy += place(k, x, cy, w, depth + 1, &mut Layout { screen_h: f64::INFINITY, in_row: l.in_row, ..Layout::default() });
+                cy += place(k, x, cy, k.width.unwrap_or(w), depth + 1, &mut Layout { screen_h: f64::INFINITY, in_row: l.in_row, ..Layout::default() });
             }
             h
         }

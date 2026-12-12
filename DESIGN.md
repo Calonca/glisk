@@ -36,7 +36,8 @@ text <value> [strong|muted|big|small|good|bad|warn|accent|mono|right|strike] [wi
                                     on_click: what a link does, `ev.url` its url
 markdown <value> [on_click: …]   a whole Markdown text (a pull request's body): headings,
                                 paragraphs, lists, quotes, code blocks, tables; on_click: what a
-                                link does, `ev.url` its url; otherwise a column's properties
+                                link does, `ev.url` its url; otherwise a column's properties;
+                                height=N: N tall, scrolled when longer
 image <path> [width=N] [height=N] [pan]   pan: as wide as its place (or its width), 240 tall
                                 (or its height), the picture fitted; dragged it pans, the wheel
                                 zooms about the pointer (fit to 8×), a double click fits
@@ -576,7 +577,8 @@ list t, i in items
   `code=` takes a file name or a language's name (`py`, `python`, `rust`, `sh`).
 - **A whole Markdown text**: `markdown $body` draws it: a column of the elements its blocks are
   (a `for` over `md_doc($body)`, its texts `md`), so a host binds, measures and draws it as any
-  other. A paragraph's lines are one, a blank line parts two; a mark or a fence that never closes
+  other; given a `height`, a list of its blocks that scrolls. A popover with a child given a
+  `width` is as wide as that child (a long text read in it). A paragraph's lines are one, a blank line parts two; a mark or a fence that never closes
   is shown as it is. `md_doc(text)` gives the blocks `md_blocks(lines, true)` does, from one text,
   to draw them another way.
 - **Notes (a Markdown file)**: `md_blocks($lines, true)`, a block a row: a code block as one

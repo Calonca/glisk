@@ -138,21 +138,29 @@ const muted = (text, t) => div().text_size(13).text_color(t.muted).child(text);
 // The view's settings, kept for every diff opened (glisk's and facts' alike).
 const SETTINGS = () => `${appHome()}/diff-settings.json`;
 const OLD_SETTINGS = () => `${home()}/.local/share/wasm-mods/diff/settings.json`;
-let kept = null, keptText = null, keptAsked = null;
-function readKept() {
-  keptAsked ??= (async () => {
-    keptText = await readTextFile(SETTINGS()).catch(() => null);
-    let text = keptText;
-    // (once: the WASM diff's, where diff-js kept them)
-    if (text == null) text = await readTextFile(OLD_SETTINGS()).catch(() => null);
+let kept = null, keptText = null;
+// Read again for each view: the last choice made in any view (this mod's or another's, before a
+// restart too) is the one a new view starts with.
+async function readKept() {
+  const text = await readTextFile(SETTINGS()).catch(() => null);
+  if (text != null) {
+    keptText = text;
     try {
-      kept = text ? JSON.parse(text) : {};
+      kept = JSON.parse(text);
     } catch (_) {
-      kept = {};
+      kept ??= {};
     }
     return kept;
-  })();
-  return keptAsked;
+  }
+  if (kept) return kept;
+  // (once: the WASM diff's, where diff-js kept them)
+  const old = await readTextFile(OLD_SETTINGS()).catch(() => null);
+  try {
+    kept = old ? JSON.parse(old) : {};
+  } catch (_) {
+    kept = {};
+  }
+  return kept;
 }
 function writeKept(values) {
   kept = { ...(kept ?? {}), ...values };

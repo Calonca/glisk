@@ -1308,7 +1308,9 @@ function nodeEl(n, t, opts, parent = "column") {
       el = Popup.new(n.id, trigger).anchor("top_left");
       // as wide as what it hangs from (as the layout), not stretched across its column
       if (n.open && rest.length) {
-        const box = v_flex().gap(4).p(6).mt(4).min_w(180).max_w(360).rounded(RADIUS.surface).border_1().border_color(t.border).bg(t.popover ?? t.background).shadow_lg().children(rest)
+        // (as wide as a child given a width: a long text to read, else at most 360)
+        const wide = (n.kids ?? []).slice(1).some((k) => k.w != null);
+        const box = v_flex().gap(4).p(6).mt(4).min_w(180).when(!wide, (e) => e.max_w(360)).rounded(RADIUS.surface).border_1().border_color(t.border).bg(t.popover ?? t.background).shadow_lg().children(rest)
           .on_mouse_down_out((_e, cx) => {
             if (clickable(n)) click(n, opts, cx);
           });

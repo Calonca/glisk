@@ -1,17 +1,14 @@
 -- A pull request an agent asks to open: its title, the commits it will push (newest first) and
 -- the description exactly as it will be sent, with answer buttons. Full screen it is a review
 -- (`diff`, read by the host a file at a time: files on the left, the diff on the right): first
--- all the commits together under the description, then "previous" and "next" step through the
--- stack one commit at a time, each under its whole message. "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
+-- all the commits together, then "previous" and "next" step through the stack one commit at a
+-- time; "Description" (or d) opens the description, or the commit's message, over the diff.
+-- "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
 -- Use it to ask the person before any pull request is opened.
 state picked = -1
+state desc = false
 column gap=8
   if full
-    row gap=8
-      text $title class=title_3 fill clip
-      if $base_ok != "" and len($commits) > 0
-        button "Create pull request" on_click: run create
-      button "Not yet" on_click: run later
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
     if $base_ok != "" and $branch_ok == ""
@@ -19,25 +16,41 @@ column gap=8
     if $base_ok != "" and $branch_ok != "" and len($commits) == 0
       text "Nothing to push: {$branch} has no commits that {$remote}/{$base} lacks." muted white-space="normal"
     if len($commits) > 0
-      key "," "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1)
-      key "." "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0))
+      let about = ($body if picked == -1 else trim($commits[picked].body))
+      key "," "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
+      key "." "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
+      if about != ""
+        key "d" "description" set desc = not desc
+      if desc
+        key "escape" "close the description" set desc = false
       row gap=8
-        button "‹ previous" on_click: set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1)
-        button "next ›" on_click: set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0))
-        button "all commits" selected=(picked == -1) on_click: set picked = -1
+        button "‹ previous" on_click: set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
+        button "next ›" on_click: set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
+        button "all commits" selected=(picked == -1) on_click: set picked = -1, desc = false
+        -- (the description and a commit's message on lines of their own: each list keeps its scroll)
+        if picked == -1 and about != ""
+          popover (desc) on_click: set desc = false
+            button "Description" selected=(desc) on_click: set desc = not desc
+            column width=(min(width - 48, 760))
+              markdown about height=(max(120, min(height - 120, 40 + 22 * len(split(about, "\n")))))
+        if picked >= 0 and about != ""
+          popover (desc) on_click: set desc = false
+            button "Description" selected=(desc) on_click: set desc = not desc
+            column width=(min(width - 48, 760))
+              markdown about height=(max(120, min(height - 120, 40 + 22 * len(split(about, "\n")))))
         if picked >= 0
           text "{len($commits) - picked} of {len($commits)} · {$commits[picked].subject}" fill clip
           text $commits[picked].hash mono muted
         else
-          text "{"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" muted fill clip
-      if picked >= 0
-        column gap=4
-          text $commits[picked].subject strong white-space="normal"
-          if trim($commits[picked].body) != ""
-            text replace(trim($commits[picked].body), "\t", "    ") white-space="normal"
-      else
-        markdown $body
+          text "{$title} · {"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" fill clip
+        if $base_ok != ""
+          button "Create pull request" on_click: run create
+        button "Not yet" on_click: run later
       diff dir=$dir range=("{$remote}/{$base}...{$branch}" if picked == -1 else "{$commits[picked].hash}^!") files=($stat.files if picked == -1 else []) fill
+    else
+      row gap=8
+        text $title class=title_3 fill clip
+        button "Not yet" on_click: run later
   else
     text $title class=title_3 clip
     if $base_ok == ""
