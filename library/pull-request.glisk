@@ -5,25 +5,18 @@
 -- time; "Description" (or d) opens the description, or the commit's message, over the diff.
 -- "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
 -- Once the branch has an open pull request (`pr`, from gh), it says so with its checks, and the
--- buttons are "Open" (the person's browser) and "Merge" (gh, with the method the repository
--- allows; several allowed: the person picks one), with "Delete branch" (as the repository does
--- unless changed): the remote branch deleted, the local one too unless a worktree has it checked
--- out or it has commits the pull request lacks; merged, it says "Merged", what became of the
--- branch, and the buttons go.
+-- buttons are "Open" (the person's browser) and "Merge": squash and merge (or the one method the
+-- repository allows), the remote branch deleted, the local one too unless a worktree has it
+-- checked out or it has commits the pull request lacks; merged, it says "Merged", what became of
+-- the branch, and the buttons go.
 -- Use it to ask the person before any pull request is opened.
 state picked = -1
 state desc = false
-state methods = false
--- delete the branch on merge: 0 as the repository does, 1 yes, 2 no
-state del = 0
 column gap=8
   let pr_state = $pr.state ?? ""
   let checks = $pr.statusCheckRollup ?? []
   let failing = len(filter(checks, (it.conclusion ?? "") == "FAILURE" or (it.conclusion ?? "") == "TIMED_OUT" or (it.conclusion ?? "") == "CANCELLED" or (it.conclusion ?? "") == "ACTION_REQUIRED" or (it.state ?? "") == "FAILURE" or (it.state ?? "") == "ERROR"))
   let running = len(filter(checks, (it.status ?? "COMPLETED") != "COMPLETED" or (it.state ?? "") == "PENDING" or (it.state ?? "") == "EXPECTED"))
-  let del_on = del == 1 or (del == 0 and ($repo.deleteBranchOnMerge ?? false))
-  let del_word = "delete" if del_on else "keep"
-  let ways = len(filter([$repo.mergeCommitAllowed ?? true, $repo.squashMergeAllowed ?? false, $repo.rebaseMergeAllowed ?? false], it))
   if full
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
@@ -61,29 +54,13 @@ column gap=8
           text "{$title} · {"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" fill clip
         if pr_state == "OPEN"
           button "Open" on_click: run browse ($pr.url ?? "")
-          if ways > 1
-            popover (methods) on_click: set methods = false
-              button "Merge" selected=(methods) on_click: set methods = not methods
-              column gap=4
-                if $repo.mergeCommitAllowed ?? true
-                  button "Create a merge commit" on_click: set methods = false run merge (del_word)
-                if $repo.squashMergeAllowed ?? false
-                  button "Squash and merge" on_click: set methods = false run squash (del_word)
-                if $repo.rebaseMergeAllowed ?? false
-                  button "Rebase and merge" on_click: set methods = false run rebase (del_word)
-                row gap=6 align-items="center" on_click: set del = (2 if del_on else 1)
-                  button ("✓" if del_on else "") width=18 height=18 padding=0 border-radius=4 border-width=1 border-color=("accent" if del_on else "muted") background-color=("accent 35%" if del_on else "transparent") color="fg" on_click: set del = (2 if del_on else 1)
-                  text "Delete branch" class=subheadline
-
-          else if $repo.squashMergeAllowed ?? false
-            button "Merge" on_click: run squash (del_word)
+          -- squash and merge, the branch deleted (else the one method the repository allows)
+          if $repo.squashMergeAllowed ?? true
+            button "Merge" on_click: run squash "delete"
           else if $repo.rebaseMergeAllowed ?? false
-            button "Merge" on_click: run rebase (del_word)
+            button "Merge" on_click: run rebase "delete"
           else
-            button "Merge" on_click: run merge (del_word)
-          row gap=6 align-items="center" on_click: set del = (2 if del_on else 1)
-            button ("✓" if del_on else "") width=18 height=18 padding=0 border-radius=4 border-width=1 border-color=("accent" if del_on else "muted") background-color=("accent 35%" if del_on else "transparent") color="fg" on_click: set del = (2 if del_on else 1)
-            text "Delete branch" class=subheadline
+            button "Merge" on_click: run merge "delete"
 
         else if pr_state == "MERGED"
           chip "Merged" good
@@ -143,29 +120,13 @@ column gap=8
     row gap=8 flex-wrap="wrap"
       if pr_state == "OPEN"
         button "Open" on_click: run browse ($pr.url ?? "")
-        if ways > 1
-          popover (methods) on_click: set methods = false
-            button "Merge" selected=(methods) on_click: set methods = not methods
-            column gap=4
-              if $repo.mergeCommitAllowed ?? true
-                button "Create a merge commit" on_click: set methods = false run merge (del_word)
-              if $repo.squashMergeAllowed ?? false
-                button "Squash and merge" on_click: set methods = false run squash (del_word)
-              if $repo.rebaseMergeAllowed ?? false
-                button "Rebase and merge" on_click: set methods = false run rebase (del_word)
-              row gap=6 align-items="center" on_click: set del = (2 if del_on else 1)
-                button ("✓" if del_on else "") width=18 height=18 padding=0 border-radius=4 border-width=1 border-color=("accent" if del_on else "muted") background-color=("accent 35%" if del_on else "transparent") color="fg" on_click: set del = (2 if del_on else 1)
-                text "Delete branch" class=subheadline
-
-        else if $repo.squashMergeAllowed ?? false
-          button "Merge" on_click: run squash (del_word)
+        -- squash and merge, the branch deleted (else the one method the repository allows)
+        if $repo.squashMergeAllowed ?? true
+          button "Merge" on_click: run squash "delete"
         else if $repo.rebaseMergeAllowed ?? false
-          button "Merge" on_click: run rebase (del_word)
+          button "Merge" on_click: run rebase "delete"
         else
-          button "Merge" on_click: run merge (del_word)
-        row gap=6 align-items="center" on_click: set del = (2 if del_on else 1)
-          button ("✓" if del_on else "") width=18 height=18 padding=0 border-radius=4 border-width=1 border-color=("accent" if del_on else "muted") background-color=("accent 35%" if del_on else "transparent") color="fg" on_click: set del = (2 if del_on else 1)
-          text "Delete branch" class=subheadline
+          button "Merge" on_click: run merge "delete"
 
       else if pr_state != "MERGED"
         if $base_ok != "" and len($commits) > 0

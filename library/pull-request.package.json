@@ -201,7 +201,7 @@
     "repo",
     "view",
     "--json",
-    "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge"
+    "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
    ]
   },
   "merge_note": {
