@@ -1,0 +1,10 @@
+-- Amounts per label as horizontal bars on one shared scale, with each number at the end.
+-- Use it to compare a handful of counts, sizes or durations at a glisk: tests per crate,
+-- files per folder, time per step.
+column gap=10
+  text $title class=title_3
+  for item in $items
+    row gap=8
+      text item.label class=callout width=70 clip
+      bar item.value
+      text "{item.value}" class=code_small muted right width=32

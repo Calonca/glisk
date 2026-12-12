@@ -1,0 +1,157 @@
+{
+ "actions": {
+  "create": {
+   "answer": true,
+   "steps": [
+    {
+     "cwd": "{dir}",
+     "run": [
+      "git",
+      "push",
+      "-u",
+      "{remote}",
+      "{branch}"
+     ]
+    },
+    {
+     "cwd": "{dir}",
+     "read": "text",
+     "run": [
+      "gh",
+      "pr",
+      "create",
+      "--base={base}",
+      "--head={branch}",
+      "--title={title}",
+      "--body={body}"
+     ]
+    }
+   ]
+  },
+  "later": {
+   "answer": true
+  },
+  "show": {
+   "cwd": "{dir}",
+   "into": "diff",
+   "read": "diff",
+   "run": [
+    "git",
+    "diff",
+    "--patch",
+    "-M"
+   ]
+  }
+ },
+ "every": 60,
+ "params": {
+  "base": {
+   "about": "the branch the pull request goes into",
+   "default": "main"
+  },
+  "body": "the pull request's description, exactly as it will be sent",
+  "branch": "the branch to push and open the pull request from",
+  "dir": "the repository folder, on the machine of the agent's space",
+  "remote": {
+   "about": "the git remote to push to and compare with (gh opens the pull request in the repository it finds from the remotes: the only one, or the one set with gh repo set-default)",
+   "default": "origin"
+  },
+  "title": "the pull request's title"
+ },
+ "run": {
+  "base_ok": {
+   "cwd": "{dir}",
+   "or": "",
+   "read": "text",
+   "run": [
+    "git",
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "{remote}/{base}^{{commit}}"
+   ]
+  },
+  "branch_ok": {
+   "cwd": "{dir}",
+   "or": "",
+   "read": "text",
+   "run": [
+    "git",
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "{branch}^{{commit}}"
+   ]
+  },
+  "commits": {
+   "columns": [
+    "hash",
+    "time:number",
+    "subject"
+   ],
+   "cwd": "{dir}",
+   "or": [],
+   "read": "columns",
+   "run": [
+    "git",
+    "log",
+    "--format=%h%x09%ct%x09%s",
+    "{remote}/{base}..{branch}"
+   ]
+  },
+  "diff": {
+   "cwd": "{dir}",
+   "or": {
+    "added": 0,
+    "files": [],
+    "longest": 0,
+    "removed": 0,
+    "rows": [],
+    "split": [],
+    "stops": [],
+    "tree": []
+   },
+   "read": "diff",
+   "run": [
+    "git",
+    "diff",
+    "--patch",
+    "-M",
+    "{remote}/{base}...{branch}"
+   ]
+  },
+  "graph": {
+   "cwd": "{dir}",
+   "or": [],
+   "read": "columns",
+   "columns": [
+    "mark",
+    "hash",
+    "time:number",
+    "subject",
+    "refs"
+   ],
+   "run": [
+    "git",
+    "-c",
+    "log.decorate=full",
+    "log",
+    "--boundary",
+    "--format=%m%x09%h%x09%ct%x09%s%x09%D",
+    "{remote}/{base}..{branch}"
+   ]
+  },
+  "pushed": {
+   "cwd": "{dir}",
+   "or": "",
+   "read": "text",
+   "run": [
+    "git",
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "refs/remotes/{remote}/{branch}^{{commit}}"
+   ]
+  }
+ }
+}

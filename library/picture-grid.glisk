@@ -1,0 +1,8 @@
+-- Pictures in a wrapping grid, each with a short caption cut to the picture's width.
+-- Use it to show several screenshots, photos or generated images together, such as
+-- results of a run or candidates to pick from.
+row gap=12 flex-wrap="wrap"
+  for pic in $pictures
+    column gap=4 width=120
+      image pic.path width=120 height=90
+      text pic.caption class=subheadline muted clip

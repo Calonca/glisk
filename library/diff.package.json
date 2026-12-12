@@ -1,0 +1,33 @@
+{
+  "every": 60,
+  "params": {
+    "dir": "the repository folder, on the machine of the space",
+    "range": {
+      "about": "what to show: a commit (`abc123^!`, the default `HEAD^!`) or a range (`main...feature`), as git diff takes it",
+      "default": "HEAD^!"
+    }
+  },
+  "run": {
+    "diff": {
+      "cwd": "{dir}",
+      "or": {
+        "added": 0,
+        "files": [],
+        "longest": 0,
+        "removed": 0,
+        "rows": [],
+        "split": [],
+        "stops": [],
+        "tree": []
+      },
+      "read": "diff",
+      "run": [
+        "git",
+        "diff",
+        "--patch",
+        "-M",
+        "{range}"
+      ]
+    }
+  }
+}

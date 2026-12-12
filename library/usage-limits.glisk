@@ -1,0 +1,31 @@
+-- How much of each usage limit is used: the weekly limit as the main meter (its name with a stamp
+-- saying how it stands, the percentage in large, a thick bar, when it resets), the five-hour limit
+-- as one quiet line under it (a thin bar, the percentage, a stamp only near or over the limit, or
+-- when it resets). Use it to show how much of a quota, budget or allowance is left; it binds to
+-- a usage file with a five-hour and a seven-day window, each a used percentage and a reset time.
+-- Works at any width, also pinned at a narrow side (the stamp from 220 px).
+fn standing(u) = "Over the limit" if u >= 100 else "Near the limit" if u >= 80 else "Plenty left"
+let five = 0 if past($five_hour.resets_at) else round($five_hour.used_percentage)
+let week = 0 if past($seven_day.resets_at) else round($seven_day.used_percentage)
+column gap=10
+  text "Usage limits" class=title_3
+  column gap=6
+    row gap=8
+      text "Weekly limit" class=label muted fill clip
+      if width >= 220
+        chip standing(week) icon=dot flex-shrink=0 color=("bad" if week >= 100 else "warn" if week >= 80 else "good")
+    row gap=6 align-items="end"
+      text "{week}%" class=title
+      text "used" class=body muted padding-bottom=4
+    bar week max=100 height=14 margin-top=2 margin-bottom=2
+    text "new week started" if past($seven_day.resets_at) else "resets {when($seven_day.resets_at)}" class=subheadline muted
+  row gap=8 padding-top=2
+    text "Five-hour" class=callout muted width=64 clip
+    bar five max=100 height=6
+    text "{five}%" class=code_small muted right width=32
+    if five >= 80
+      chip standing(five) icon=dot flex-shrink=0 color=("bad" if five >= 100 else "warn")
+    else
+      -- (when it resets, where there is room for it)
+      if width == 0 or width >= 260
+        text "new window on next use" if past($five_hour.resets_at) else "resets {when($five_hour.resets_at)}" class=subheadline muted

@@ -1,0 +1,38 @@
+{
+  "projects": [
+    {
+      "agents": [
+        {
+          "doing": "allow access to the map folder",
+          "label": "needs you",
+          "name": "radar tiles",
+          "state": "blocked"
+        },
+        {
+          "doing": "drawing the rain bars at narrow widths, then the legend",
+          "label": "running",
+          "name": "hourly chart",
+          "state": "working"
+        }
+      ],
+      "heading": "WEATHER-APP"
+    },
+    {
+      "agents": [
+        {
+          "doing": "grouped items by aisle, tests pass",
+          "label": "finished",
+          "name": "shopping list",
+          "state": "done"
+        },
+        {
+          "doing": "waiting for a task",
+          "label": "idle",
+          "name": "photo import",
+          "state": "idle"
+        }
+      ],
+      "heading": "RECIPES"
+    }
+  ]
+}

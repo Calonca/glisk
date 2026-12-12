@@ -1,0 +1,15 @@
+-- One measure before and after a change, as two bars on the same scale, with a stamp saying
+-- whether it got better (it went down) or worse (it went up). Use it to show the effect of a
+-- fix or an optimisation: build time, memory, binary size, errors.
+column gap=10
+  row gap=8
+    text $what class=title_3 fill clip
+    chip ("Better" if $after < $before else "Worse" if $after > $before else "Same") icon=dot flex-shrink=0 color=("good" if $after < $before else "bad" if $after > $before else "muted")
+  row gap=8
+    text "Before" class=callout muted width=44
+    bar $before max=max($before, $after) height=10
+    text "{$before} {$unit}" class=code muted right width=60
+  row gap=8
+    text "After" class=callout muted width=44
+    bar $after max=max($before, $after) height=10 good if $after < $before bad if $after > $before
+    text "{$after} {$unit}" class=code right width=60

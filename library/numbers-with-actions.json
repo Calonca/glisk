@@ -1,0 +1,36 @@
+{
+  "actions": [
+    {
+      "label": "Refresh",
+      "message": "refresh the usage numbers"
+    },
+    {
+      "label": "Why so high?",
+      "message": "explain what used most of this week's usage"
+    }
+  ],
+  "numbers": [
+    {
+      "bad": false,
+      "good": false,
+      "label": "Used",
+      "note": "of the weekly limit",
+      "value": "62%"
+    },
+    {
+      "bad": false,
+      "good": false,
+      "label": "Resets in",
+      "note": "on Monday 09:00",
+      "value": "2 d 5 h"
+    },
+    {
+      "bad": false,
+      "good": true,
+      "label": "Today",
+      "note": "below the usual 12%",
+      "value": "8%"
+    }
+  ],
+  "title": "Plan usage this week"
+}

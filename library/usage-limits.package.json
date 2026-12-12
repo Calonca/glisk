@@ -1,0 +1,10 @@
+{
+  "every": 60,
+  "params": {
+    "file": "a JSON usage file: five_hour and seven_day, each with used_percentage and resets_at (Unix seconds)"
+  },
+  "run": [
+    "cat",
+    "{file}"
+  ]
+}

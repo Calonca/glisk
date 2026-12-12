@@ -14,25 +14,12 @@ fn first_error(src: &str) -> String {
     errors(src).into_iter().next().unwrap_or_else(|| panic!("no error for:\n{src}"))
 }
 
-/// Whether a file or folder outside this crate (the repository's `library/` or its Herdr mod in
-/// `mod/`) is in this checkout; a test that reads one says so and passes without it.
-fn present(path: &str) -> bool {
-    let here = std::path::Path::new(path).exists();
-    if !here {
-        eprintln!("{path} is not in this checkout: skipped");
-    }
-    here
-}
-
 fn shape(src: &str) -> String {
     compile(src).unwrap_or_else(|e| panic!("{e:?}")).shape.describe()
 }
 
 #[test]
 fn the_library_widgets_check() {
-    if !present("../../library") {
-        return;
-    }
     for f in ["bar-chart", "picture-grid", "before-after", "option-preview", "trend-line", "home-listings", "numbers-with-actions", "agent-status", "usage-limits", "usage-numbers", "pull-request", "diff-view", "diff"] {
         let mut src = std::fs::read_to_string(format!("../../library/{f}.glisk")).unwrap();
         // the parts it uses, appended as a host does
@@ -176,9 +163,6 @@ fn data_is_validated_with_places() {
 
 #[test]
 fn bars_in_a_loop_share_one_scale() {
-    if !present("../../library") {
-        return;
-    }
     let src = std::fs::read_to_string("../../library/bar-chart.glisk").unwrap();
     let data = json(&std::fs::read_to_string("../../library/bar-chart.json").unwrap()).unwrap();
     let tree = prepare(&src, &data, &Value::Null).unwrap().tree.to_value();
@@ -189,9 +173,6 @@ fn bars_in_a_loop_share_one_scale() {
 
 #[test]
 fn state_changes_what_is_shown() {
-    if !present("../../library") {
-        return;
-    }
     let src = std::fs::read_to_string("../../library/option-preview.glisk").unwrap();
     let data = json(&std::fs::read_to_string("../../library/option-preview.json").unwrap()).unwrap();
     let r = prepare(&src, &data, &json(r#"{"shown":1}"#).unwrap()).unwrap();
@@ -615,9 +596,6 @@ fn a_window_that_is_over_shows_empty() {
     assert!(first_error("text past($t, 2)\n").contains("`past` is written past(unix time)"));
     // the two usage widgets, before and after the five-hour window's reset
     let data = json(r#"{"five_hour":{"resets_at":1000000,"used_percentage":63},"seven_day":{"resets_at":2000000,"used_percentage":18}}"#).unwrap();
-    if !present("../../library") {
-        return;
-    }
     for name in ["usage-limits", "usage-numbers"] {
         let src = std::fs::read_to_string(format!("../../library/{name}.glisk")).unwrap();
         let tree = |now: f64| glisk::prepare_at(&src, &data, &Value::Null, Some(now)).unwrap().tree.to_value().to_json();
@@ -1216,9 +1194,6 @@ fn lanes_of_a_commit_graph() {
 
 #[test]
 fn the_herdr_host_never_sets_a_field_named_as_one_of_its_methods() {
-    if !present(concat!(env!("CARGO_MANIFEST_DIR"), "/../../mod/main.js")) {
-        return;
-    }
     // `this.run = …` (the run folder) once replaced the method `run`, so every action click threw
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../mod/main.js")).unwrap();
     let methods: Vec<&str> = src
@@ -1278,7 +1253,7 @@ fn a_bar_carries_its_limit_to_every_target() {
 #[test]
 fn a_row_of_its_own_height_centres_its_children() {
     // `row height=44` in a list's row: a 20 px chip at the row's y + (44 - 20) / 2, as Herdr draws
-    // it (bind.js the same, for a press on a row's button)
+    // it (rt.js the same, for a press on a row's button)
     let data = json(r#"{"a":["frost","beds"]}"#).unwrap();
     let l = glisk::layout::layout(&prepare("list x in $a\n  row gap=8 height=44\n    chip x\n", &data, &Value::Null).unwrap().tree, 460.0, 400.0);
     let at = |id: &str| l.boxes.iter().find(|b| b.id == id).map(|b| (b.y, b.h)).unwrap();

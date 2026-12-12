@@ -1,0 +1,10 @@
+-- A few choices as a segmented control; clicking one shows its picture and a short note under
+-- it. Use it to let the user compare alternatives before deciding: two layouts, themes,
+-- screenshots of a design, settings.
+state shown = 0
+column gap=10
+  row gap=2 padding=2 border-width=1 border-color="border" border-radius=8 align-self="start"
+    for o, i in $options
+      button o.name selected=(shown == i) border-width=0 background-color=("selected" if shown == i else "transparent") on_click: set shown = i
+  image $options[shown].picture height=160
+  text $options[shown].note class=body muted
