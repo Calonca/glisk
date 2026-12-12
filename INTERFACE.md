@@ -387,6 +387,9 @@ The package, exactly:
   widget's space. A word that is `~` or starts with `~/` means that machine's home folder: the
   host replaces it before running (`glisk data` uses `$HOME`); nothing else is expanded.
 - `every`: seconds between runs while the widget is shown or pinned (run commands only).
+- `sooner`: `{"every": 15, "while": "pr.running"}`: the next run after that many seconds instead
+  while that place in the data is set (a number not 0, a text, list or record not empty, true),
+  as a pull request's checks run. `glisk build` says when to run next (`"every"` beside the data).
 - `actions`: `{"stop": {"run": ["queue", "cancel"]}, "list": {"run": [...], "data": true}}`.
   Names are lower case letters, digits and `_`; `refresh` is built in and not declared, and so is
   `browse URL`: the host opens that web address (http or https) in the person's own browser, on

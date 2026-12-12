@@ -347,6 +347,9 @@ pub struct Package {
     pub source: Option<Source>,
     /// Seconds between runs of the commands (a host source keeps itself current).
     pub every: Option<f64>,
+    /// `sooner`: `{"every": N, "while": "a.b"}`: the next run after N seconds instead, while that
+    /// place in the data is set (a number not 0, a text or list not empty, true): checks running.
+    pub sooner: Option<(f64, String)>,
     /// What buttons may run (`button "Stop" run stop a.id`), by name; `refresh` is built in.
     pub actions: Vec<(String, Act)>,
 }
@@ -667,6 +670,24 @@ impl Package {
         if every.is_some() && !matches!(source, Some(Source::Run(_) | Source::Named(_))) {
             return Err("`every` goes with `run`".into());
         }
+        let sooner = match m.get("sooner") {
+            None => None,
+            Some(Value::Obj(o)) => {
+                let n = match o.get("every") {
+                    Some(Value::Num(n)) if *n >= 0.25 => *n,
+                    _ => return Err("`sooner.every` is a number of seconds, at least 0.25".into()),
+                };
+                let w = match o.get("while") {
+                    Some(Value::Str(w)) if !w.is_empty() => w.clone(),
+                    _ => return Err("`sooner.while` names a place in the data, as \"pr.running\"".into()),
+                };
+                if every.is_none() {
+                    return Err("`sooner` goes with `every`".into());
+                }
+                Some((n, w))
+            }
+            Some(_) => return Err("`sooner` is {\"every\": seconds, \"while\": \"a place in the data\"}".into()),
+        };
         let mut actions = Vec::new();
         match m.get("actions") {
             None => {}
@@ -725,7 +746,7 @@ impl Package {
         if source.is_none() && actions.is_empty() {
             return Err("a package needs `host`, `run` or `actions`".into());
         }
-        let p = Package { params, source, every, actions };
+        let p = Package { params, source, every, sooner, actions };
         // every {name} in a command is declared
         for (where_, c) in p.commands() {
             for w in c.run.iter().chain(c.cwd.iter()) {
@@ -808,6 +829,9 @@ impl Package {
         }
         if let Some(e) = self.every {
             pairs.push(("every", Value::Num(e)));
+        }
+        if let Some((n, w)) = &self.sooner {
+            pairs.push(("sooner", Value::obj(vec![("every", Value::Num(*n)), ("while", Value::s(w))])));
         }
         if !self.actions.is_empty() {
             let acts = self
@@ -1064,6 +1088,29 @@ impl Package {
 
     /// The data from the source's outputs (in plan order), with the parameters added. With the
     /// previous data, the parts an `into` action fills are kept as they were.
+    /// Seconds until the source runs again, after it gave `data`: `sooner`'s while its place in
+    /// the data is set, else `every`.
+    pub fn next_every(&self, data: &Value) -> Option<f64> {
+        let every = self.every?;
+        let Some((n, path)) = &self.sooner else { return Some(every) };
+        let mut v = Some(data);
+        for part in path.split('.') {
+            v = match v {
+                Some(Value::Obj(m)) => m.get(part),
+                _ => None,
+            };
+        }
+        let set = match v {
+            Some(Value::Num(x)) => *x != 0.0,
+            Some(Value::Str(s)) => !s.is_empty(),
+            Some(Value::List(l)) => !l.is_empty(),
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Obj(o)) => !o.is_empty(),
+            _ => false,
+        };
+        Some(if set { *n } else { every })
+    }
+
     pub fn build_source(&self, values: &BTreeMap<String, String>, outputs: &[Output], previous: Option<&Value>) -> Result<Value, String> {
         let plan = self.plan_source(values)?;
         if outputs.len() != plan.len() {

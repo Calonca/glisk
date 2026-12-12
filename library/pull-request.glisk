@@ -4,7 +4,8 @@
 -- all the commits together, then "previous" and "next" step through the stack one commit at a
 -- time; "Description" (or d) opens the description, or the commit's message, over the diff.
 -- "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
--- Once the branch has an open pull request (`pr`, from gh), it says so with its checks, and the
+-- Once the branch has an open pull request (`pr`, from gh), it says so, and beside Merge one line
+-- says what CI says ("CI running", "CI failed: names", "Ready to merge"; clicked, each check), and the
 -- buttons are "Open" (the person's browser) and "Merge": squash and merge (or the one method the
 -- repository allows), the remote branch deleted, the local one too unless a worktree has it
 -- checked out or it has commits the pull request lacks; merged, it says "Merged", what became of
@@ -12,11 +13,18 @@
 -- Use it to ask the person before any pull request is opened.
 state picked = -1
 state desc = false
+-- the checks listed, under the CI line
+state ci_open = false
 column gap=8
   let pr_state = $pr.state ?? ""
   let checks = $pr.statusCheckRollup ?? []
   let failing = len(filter(checks, (it.conclusion ?? "") == "FAILURE" or (it.conclusion ?? "") == "TIMED_OUT" or (it.conclusion ?? "") == "CANCELLED" or (it.conclusion ?? "") == "ACTION_REQUIRED" or (it.state ?? "") == "FAILURE" or (it.state ?? "") == "ERROR"))
   let running = len(filter(checks, (it.status ?? "COMPLETED") != "COMPLETED" or (it.state ?? "") == "PENDING" or (it.state ?? "") == "EXPECTED"))
+  let failed_names = join(unique(map(filter(checks, (it.conclusion ?? "") == "FAILURE" or (it.conclusion ?? "") == "TIMED_OUT" or (it.conclusion ?? "") == "CANCELLED" or (it.conclusion ?? "") == "ACTION_REQUIRED" or (it.state ?? "") == "FAILURE" or (it.state ?? "") == "ERROR"), it.name ?? (it.context ?? "a check"))), ", ")
+  -- the line beside Merge: what the checks say, and whether GitHub can merge it
+  let ci = ("CI failed: {failed_names}" if failing > 0 else "CI running ({len(checks) - running} of {len(checks)} done)" if running > 0 else "Conflicts with {$remote}/{$base}" if ($pr.mergeable ?? "") == "CONFLICTING" else "Ready to merge" if ($pr.mergeable ?? "") == "MERGEABLE" else "Checking whether it can merge")
+  let ci_bad = failing > 0 or (running == 0 and ($pr.mergeable ?? "") == "CONFLICTING")
+  let ci_good = failing == 0 and running == 0 and ($pr.mergeable ?? "") == "MERGEABLE"
   if full
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
@@ -61,6 +69,21 @@ column gap=8
             button "Merge" on_click: run rebase "delete"
           else
             button "Merge" on_click: run merge "delete"
+          popover (ci_open) on_click: set ci_open = false
+            row gap=6 align-items="center" on_click: set ci_open = not ci_open
+              dot bad if ci_bad good if ci_good muted if not ci_bad and not ci_good
+              text ci bad if ci_bad good if ci_good muted if not ci_bad and not ci_good clip
+              text ("▴" if ci_open else "▾") muted small if len(checks) > 0
+            if len(checks) > 0
+              column gap=2 width=(min(width - 48, 420))
+                for c in checks
+                  let done = (c.status ?? "COMPLETED") == "COMPLETED" and (c.state ?? "") != "PENDING" and (c.state ?? "") != "EXPECTED"
+                  let bad = (c.conclusion ?? "") == "FAILURE" or (c.conclusion ?? "") == "TIMED_OUT" or (c.conclusion ?? "") == "CANCELLED" or (c.conclusion ?? "") == "ACTION_REQUIRED" or (c.state ?? "") == "FAILURE" or (c.state ?? "") == "ERROR"
+                  row gap=6
+                    dot bad if bad good if done and not bad muted if not done
+                    text (c.name ?? (c.context ?? "a check")) fill clip
+                    text (c.workflowName ?? "") muted small clip
+                    text ("running" if not done else "failed" if bad else lower(c.conclusion ?? (c.state ?? "passed"))) bad if bad good if done and not bad muted if not done small
 
         else if pr_state == "MERGED"
           chip "Merged" good
@@ -113,10 +136,6 @@ column gap=8
         chip ("Merged" if pr_state == "MERGED" else "Open · #{$pr.number ?? ""}") good if pr_state == "MERGED" accent if pr_state == "OPEN"
         if pr_state == "MERGED"
           text ($merge_note if $merge_note != "" else "{$branch}: {"still on" if $pushed != "" else "not on"} {$remote}, {"kept here" if $branch_ok != "" else "not here"}") muted class=subheadline fill white-space="normal"
-        if pr_state == "OPEN" and ($pr.mergeable ?? "") == "CONFLICTING"
-          text "conflicts with {$remote}/{$base}" warn class=subheadline
-        if pr_state == "OPEN" and len(checks) > 0
-          text ("{failing} of {len(checks)} checks failing" if failing > 0 else "checks running ({running} of {len(checks)})" if running > 0 else "checks passed") warn if failing > 0 muted if failing == 0 and running > 0 good if failing == 0 and running == 0 class=subheadline fill clip
     row gap=8 flex-wrap="wrap"
       if pr_state == "OPEN"
         button "Open" on_click: run browse ($pr.url ?? "")
@@ -127,6 +146,21 @@ column gap=8
           button "Merge" on_click: run rebase "delete"
         else
           button "Merge" on_click: run merge "delete"
+        popover (ci_open) on_click: set ci_open = false
+          row gap=6 align-items="center" on_click: set ci_open = not ci_open
+            dot bad if ci_bad good if ci_good muted if not ci_bad and not ci_good
+            text ci bad if ci_bad good if ci_good muted if not ci_bad and not ci_good clip
+            text ("▴" if ci_open else "▾") muted small if len(checks) > 0
+          if len(checks) > 0
+            column gap=2 width=(min(width - 48, 420))
+              for c in checks
+                let done = (c.status ?? "COMPLETED") == "COMPLETED" and (c.state ?? "") != "PENDING" and (c.state ?? "") != "EXPECTED"
+                let bad = (c.conclusion ?? "") == "FAILURE" or (c.conclusion ?? "") == "TIMED_OUT" or (c.conclusion ?? "") == "CANCELLED" or (c.conclusion ?? "") == "ACTION_REQUIRED" or (c.state ?? "") == "FAILURE" or (c.state ?? "") == "ERROR"
+                row gap=6
+                  dot bad if bad good if done and not bad muted if not done
+                  text (c.name ?? (c.context ?? "a check")) fill clip
+                  text (c.workflowName ?? "") muted small clip
+                  text ("running" if not done else "failed" if bad else lower(c.conclusion ?? (c.state ?? "passed"))) bad if bad good if done and not bad muted if not done small
 
       else if pr_state != "MERGED"
         if $base_ok != "" and len($commits) > 0

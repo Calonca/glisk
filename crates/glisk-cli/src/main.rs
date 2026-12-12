@@ -344,7 +344,7 @@ fn new_package(a: &Args) -> Result<Option<Package>, String> {
         return Ok(None);
     }
     let every = if matches!(source, Some(Source::Run(_) | Source::Named(_))) { Some(a.every.unwrap_or(library::DEFAULT_EVERY)) } else { None };
-    let p = Package { params: Vec::new(), source, every, actions };
+    let p = Package { params: Vec::new(), source, every, sooner: None, actions };
     // the same rules a stored package is read with
     Package::from_value(&p.to_value())?;
     Ok(Some(p))
@@ -782,7 +782,13 @@ fn run(a: &Args) -> Result<ExitCode, String> {
                     None | Some("refresh") => {
                         let d = p.build_source(&vals, &outs, a.previous.as_ref())?;
                         fits(&d)?;
-                        Ok(vec![("data", d)])
+                        // (when the host runs it again: sooner while checks run, say)
+                        let next = p.next_every(&d);
+                        let mut out = vec![("data", d)];
+                        if let Some(n) = next {
+                            out.push(("every", Value::Num(n)));
+                        }
+                        Ok(out)
                     }
                     Some(action) => {
                         let args = &a.rest[2..];

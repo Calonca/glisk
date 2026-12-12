@@ -189,7 +189,9 @@
     "view",
     "{branch}",
     "--json",
-    "url,number,state,mergeable,statusCheckRollup"
+    "url,number,state,mergeable,statusCheckRollup",
+    "--jq",
+    ". + {{running: ([.statusCheckRollup[]? | select(((.status // \"COMPLETED\") != \"COMPLETED\") or (.state // \"\") == \"PENDING\" or (.state // \"\") == \"EXPECTED\")] | length)}}"
    ]
   },
   "repo": {
@@ -216,5 +218,9 @@
     "{branch}"
    ]
   }
+ },
+ "sooner": {
+  "every": 15,
+  "while": "pr.running"
  }
 }
