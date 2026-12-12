@@ -388,7 +388,10 @@ The package, exactly:
   host replaces it before running (`glisk data` uses `$HOME`); nothing else is expanded.
 - `every`: seconds between runs while the widget is shown or pinned (run commands only).
 - `actions`: `{"stop": {"run": ["queue", "cancel"]}, "list": {"run": [...], "data": true}}`.
-  Names are lower case letters, digits and `_`; `refresh` is built in and not declared. A button's
+  Names are lower case letters, digits and `_`; `refresh` is built in and not declared, and so is
+  `browse URL`: the host opens that web address (http or https) in the person's own browser, on
+  their computer even for a space on another machine (`glisk act` opens it with `xdg-open`, or
+  `open` on a Mac). A button's
   `on_click: run stop a.id` runs `queue cancel <a.id>` (values appended as texts, same `~` rule, no shell),
   then the host runs the source again and draws; with `"data": true` what the action prints is
   the new data instead. A package may have only `actions` (the data is then passed when shown).

@@ -4,10 +4,19 @@
 -- all the commits together, then "previous" and "next" step through the stack one commit at a
 -- time; "Description" (or d) opens the description, or the commit's message, over the diff.
 -- "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
+-- Once the branch has an open pull request (`pr`, from gh), it says so with its checks, and the
+-- buttons are "Open" (the person's browser) and "Merge" (gh, with the method the repository
+-- allows; several allowed: the person picks one); merged, it says "Merged" and the buttons go.
 -- Use it to ask the person before any pull request is opened.
 state picked = -1
 state desc = false
+state methods = false
 column gap=8
+  let pr_state = $pr.state ?? ""
+  let checks = $pr.statusCheckRollup ?? []
+  let failing = len(filter(checks, (it.conclusion ?? "") == "FAILURE" or (it.conclusion ?? "") == "TIMED_OUT" or (it.conclusion ?? "") == "CANCELLED" or (it.conclusion ?? "") == "ACTION_REQUIRED" or (it.state ?? "") == "FAILURE" or (it.state ?? "") == "ERROR"))
+  let running = len(filter(checks, (it.status ?? "COMPLETED") != "COMPLETED" or (it.state ?? "") == "PENDING" or (it.state ?? "") == "EXPECTED"))
+  let ways = len(filter([$repo.mergeCommitAllowed ?? true, $repo.squashMergeAllowed ?? false, $repo.rebaseMergeAllowed ?? false], it))
   if full
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
@@ -43,21 +52,45 @@ column gap=8
           text $commits[picked].hash mono muted
         else
           text "{$title} · {"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" fill clip
-        if $base_ok != ""
-          button "Create pull request" on_click: run create
-        button "Not yet" on_click: run later
+        if pr_state == "OPEN"
+          button "Open" on_click: run browse ($pr.url ?? "")
+          if ways > 1
+            popover (methods) on_click: set methods = false
+              button "Merge" selected=(methods) on_click: set methods = not methods
+              column gap=4
+                if $repo.mergeCommitAllowed ?? true
+                  button "Create a merge commit" on_click: set methods = false run merge
+                if $repo.squashMergeAllowed ?? false
+                  button "Squash and merge" on_click: set methods = false run squash
+                if $repo.rebaseMergeAllowed ?? false
+                  button "Rebase and merge" on_click: set methods = false run rebase
+          else if $repo.squashMergeAllowed ?? false
+            button "Merge" on_click: run squash
+          else if $repo.rebaseMergeAllowed ?? false
+            button "Merge" on_click: run rebase
+          else
+            button "Merge" on_click: run merge
+        else if pr_state == "MERGED"
+          chip "Merged" good
+        else
+          if $base_ok != ""
+            button "Create pull request" on_click: run create
+          button "Not yet" on_click: run later
       diff dir=$dir range=("{$remote}/{$base}...{$branch}" if picked == -1 else "{$commits[picked].hash}^!") files=($stat.files if picked == -1 else []) fill
     else
       row gap=8
         text $title class=title_3 fill clip
-        button "Not yet" on_click: run later
+        if pr_state == "MERGED"
+          chip "Merged" good
+        else
+          button "Not yet" on_click: run later
   else
     text $title class=title_3 clip
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
     if $base_ok != "" and $branch_ok == ""
       text "There is no branch {$branch} in this repository." warn white-space="normal"
-    if $base_ok != "" and $branch_ok != "" and len($commits) == 0
+    if $base_ok != "" and $branch_ok != "" and len($commits) == 0 and pr_state != "MERGED"
       text "Nothing to push: {$branch} has no commits that {$remote}/{$base} lacks." muted white-space="normal"
     if len($commits) > 0
       row gap=8
@@ -83,9 +116,35 @@ column gap=8
           for r in filter(split(replace(replace(c.refs, "tag: ", ""), "HEAD -> ", ""), ", "), starts(it, "refs/") and not ends(it, "/HEAD"))
             chip replace(replace(replace(r, "refs/remotes/", "⇅ "), "refs/tags/", "⚑ "), "refs/heads/", "") good if starts(r, "refs/remotes/") warn if starts(r, "refs/tags/") muted if starts(r, "refs/heads/")
     markdown $body
+    if pr_state == "OPEN" or pr_state == "MERGED"
+      row gap=8
+        chip ("Merged" if pr_state == "MERGED" else "Open · #{$pr.number ?? ""}") good if pr_state == "MERGED" accent if pr_state == "OPEN"
+        if pr_state == "OPEN" and ($pr.mergeable ?? "") == "CONFLICTING"
+          text "conflicts with {$remote}/{$base}" warn class=subheadline
+        if pr_state == "OPEN" and len(checks) > 0
+          text ("{failing} of {len(checks)} checks failing" if failing > 0 else "checks running ({running} of {len(checks)})" if running > 0 else "checks passed") warn if failing > 0 muted if failing == 0 and running > 0 good if failing == 0 and running == 0 class=subheadline fill clip
     row gap=8 flex-wrap="wrap"
-      if $base_ok != "" and len($commits) > 0
-        button "Create pull request" on_click: run create
-      button "Not yet" on_click: run later
+      if pr_state == "OPEN"
+        button "Open" on_click: run browse ($pr.url ?? "")
+        if ways > 1
+          popover (methods) on_click: set methods = false
+            button "Merge" selected=(methods) on_click: set methods = not methods
+            column gap=4
+              if $repo.mergeCommitAllowed ?? true
+                button "Create a merge commit" on_click: set methods = false run merge
+              if $repo.squashMergeAllowed ?? false
+                button "Squash and merge" on_click: set methods = false run squash
+              if $repo.rebaseMergeAllowed ?? false
+                button "Rebase and merge" on_click: set methods = false run rebase
+        else if $repo.squashMergeAllowed ?? false
+          button "Merge" on_click: run squash
+        else if $repo.rebaseMergeAllowed ?? false
+          button "Merge" on_click: run rebase
+        else
+          button "Merge" on_click: run merge
+      else if pr_state != "MERGED"
+        if $base_ok != "" and len($commits) > 0
+          button "Create pull request" on_click: run create
+        button "Not yet" on_click: run later
       if len($commits) > 0
         button "Review changes" on_click: set picked = -1 expand

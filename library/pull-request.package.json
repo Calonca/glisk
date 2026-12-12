@@ -30,6 +30,36 @@
   },
   "later": {
    "answer": true
+  },
+  "merge": {
+   "cwd": "{dir}",
+   "run": [
+    "gh",
+    "pr",
+    "merge",
+    "{branch}",
+    "--merge"
+   ]
+  },
+  "squash": {
+   "cwd": "{dir}",
+   "run": [
+    "gh",
+    "pr",
+    "merge",
+    "{branch}",
+    "--squash"
+   ]
+  },
+  "rebase": {
+   "cwd": "{dir}",
+   "run": [
+    "gh",
+    "pr",
+    "merge",
+    "{branch}",
+    "--rebase"
+   ]
   }
  },
  "every": 60,
@@ -141,6 +171,31 @@
     "--end-of-options",
     "{remote}/{base}...{branch}",
     "--"
+   ]
+  },
+  "pr": {
+   "cwd": "{dir}",
+   "or": {},
+   "read": "json",
+   "run": [
+    "gh",
+    "pr",
+    "view",
+    "{branch}",
+    "--json",
+    "url,number,state,mergeable,statusCheckRollup"
+   ]
+  },
+  "repo": {
+   "cwd": "{dir}",
+   "or": {},
+   "read": "json",
+   "run": [
+    "gh",
+    "repo",
+    "view",
+    "--json",
+    "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
    ]
   }
  }

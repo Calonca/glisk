@@ -364,6 +364,8 @@ fn action_problem(wname: &str, c: &glisk::check::Checked, p: Option<&Package>) -
         let ok = match (action.as_str(), p) {
             ("refresh", Some(p)) => p.source.is_some(),
             ("refresh", None) => false,
+            // (the host's: a web address opened in the person's browser)
+            ("browse", _) => true,
             (n, p) => p.is_some_and(|p| p.action(n).is_some()),
         };
         if !ok {
@@ -657,6 +659,20 @@ fn run(a: &Args) -> Result<ExitCode, String> {
                 let problems = fit_problems(&format!("@{name}"), &src, data, a)?;
                 if problems.is_empty() { Ok(()) } else { Err(format!("the data from {from} does not fit {name}: {}", problems.join("; "))) }
             };
+            // a web address opened in the browser here (a host opens it in the person's own)
+            if action == "browse" {
+                let url = match args {
+                    [u] if u.starts_with("https://") || u.starts_with("http://") => u,
+                    _ => return Err("`browse` takes one web address (http:// or https://)".into()),
+                };
+                let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                let ok = std::process::Command::new(opener).arg(url).status().map_err(|e| format!("{opener}: {e}"))?.success();
+                if !ok {
+                    return Err(format!("{opener} could not open {url}"));
+                }
+                println!("{}", Value::obj(vec![("ok", Value::Bool(true)), ("printed", Value::s(String::new())), ("refresh", Value::Bool(false))]).to_json());
+                return Ok(ExitCode::SUCCESS);
+            }
             if action == "refresh" {
                 if !args.is_empty() {
                     return Err("`refresh` takes no values".into());

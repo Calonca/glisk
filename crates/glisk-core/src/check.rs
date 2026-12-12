@@ -930,6 +930,9 @@ impl Checker<'_> {
                 if action == "refresh" && !args.is_empty() {
                     self.err(*at, "`refresh` takes no values: it runs the widget's source again");
                 }
+                if action == "browse" && args.len() != 1 {
+                    self.err(*at, "`browse` takes one value: the web address the host opens in the person's browser");
+                }
                 for a in args {
                     self.expr(a, K::Unknown); // a record or list goes as its JSON (a state saved whole)
                 }

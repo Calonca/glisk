@@ -678,6 +678,9 @@ impl Package {
                     if name == "refresh" {
                         return Err("`refresh` is built in (it runs the source again) and is not declared".into());
                     }
+                    if name == "browse" {
+                        return Err("`browse` is built in (the host opens a web address in the person's browser) and is not declared".into());
+                    }
                     let what = format!("actions.{name}");
                     let Value::Obj(am) = a else { return Err(format!("{what} is an object, as {{\"run\": [\"cmd\", \"arg\"]}}")) };
                     let flag = |k: &str| match am.get(k) {

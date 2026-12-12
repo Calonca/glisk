@@ -626,6 +626,12 @@ export default class Glisk extends View {
   // any other is the package's, run through `glisk act`; then the data is fetched again.
   run(action, args, id, cx) {
     console.log(`glisk: run ${action} ${JSON.stringify(args)} from ${id}`);
+    // `browse URL`: a web address opened in the person's browser, here (never on the space's machine)
+    if (action === "browse") {
+      const url = String(args?.[0] ?? "");
+      if (/^https?:\/\//i.test(url)) cx.open_url(url);
+      return;
+    }
     if (this.opts?.timing) this.clickAt = Date.now();
     this.busy.add(id);
     cx.notify();
