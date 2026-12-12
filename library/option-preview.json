@@ -1,0 +1,4 @@
+{"options": [
+  {"name": "Compact", "picture": "pics/compact.png", "note": "Rows 12 px: 15 rows visible"},
+  {"name": "Roomy", "picture": "pics/roomy.png", "note": "Rows 18 px: 10 rows visible"}
+]}

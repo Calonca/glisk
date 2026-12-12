@@ -1,0 +1,11 @@
+{"budget": 1250, "homes": [
+  {"title": "Two rooms near the park", "zone": "North", "photo": "pics/dawn.png", "rent": 1300, "rent_text": "€1.300", "size": "50 m²", "rooms": "2 rooms",
+   "commutes": [{"place": "Work", "minutes": 17, "via": "Line 1"}, {"place": "School", "minutes": 34, "via": "Line 1 · tram 5"}],
+   "features": [{"icon": "snow", "label": "air conditioning"}, {"icon": "sofa", "label": "furnished"}, {"icon": "walk", "label": "2 min to Line 1"}]},
+  {"title": "Bright flat with a balcony", "zone": "Centre", "photo": "pics/sea.png", "rent": 1050, "rent_text": "€1.050", "size": "58 m²", "rooms": "2 rooms",
+   "commutes": [{"place": "Work", "minutes": 23, "via": "Line 2"}, {"place": "School", "minutes": 52, "via": "Line 2 · bus"}],
+   "features": [{"icon": "balcony", "label": "balcony"}, {"icon": "bolt", "label": "bills included"}, {"icon": "lift", "label": "lift"}]},
+  {"title": "Studio, no photo yet", "zone": "South", "photo": "", "rent": 900, "rent_text": "€900", "size": "size ?", "rooms": "studio",
+   "commutes": [{"place": "Work", "minutes": 41, "via": "bus 12"}],
+   "features": []}
+]}

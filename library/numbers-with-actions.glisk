@@ -1,0 +1,15 @@
+-- A few headline numbers, each with a label and a note, and buttons under them that ask the
+-- agent to do something (refresh the numbers, explain one, open the source). Use it for a
+-- status or usage summary the person may want to act on; each button sends its message to the
+-- agent as if typed, and never runs anything itself.
+column gap=12
+  text $title class=title_3
+  row gap=28 flex-wrap="wrap"
+    for n in $numbers
+      column gap=4
+        text n.label class=label muted
+        text "{n.value}" class=title good if n.good bad if n.bad
+        text n.note class=subheadline muted clip
+  row gap=8 flex-wrap="wrap"
+    for a in $actions
+      button a.label on_click: send a.message

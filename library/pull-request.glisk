@@ -1,0 +1,71 @@
+-- A pull request an agent asks to open: its title, the commits it will push (newest first) and
+-- the description exactly as it will be sent, with answer buttons. Full screen it is a review, as
+-- diff-js shows changes (the `diff-view` part: files on the left, the diff on the right): first
+-- all the commits together, then "previous" and "next" step through the stack one commit at a
+-- time. "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
+-- Use it to ask the person before any pull request is opened.
+state picked = -1
+column gap=8
+  if full
+    row gap=8
+      text $title class=title_3 fill clip
+      if $base_ok != "" and len($commits) > 0
+        button "Create pull request" on_click: run create
+      button "Not yet" on_click: run later
+    if $base_ok == ""
+      text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
+    if $base_ok != "" and $branch_ok == ""
+      text "There is no branch {$branch} in this repository." warn white-space="normal"
+    if $base_ok != "" and $branch_ok != "" and len($commits) == 0
+      text "Nothing to push: {$branch} has no commits that {$remote}/{$base} lacks." muted white-space="normal"
+    if len($commits) > 0
+      key "," "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1) == -1 else "{$commits[-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1].hash}^!")
+      key "." "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (len($commits) - 1 if picked == -1 else max(picked - 1, 0)) == -1 else "{$commits[len($commits) - 1 if picked == -1 else max(picked - 1, 0)].hash}^!")
+      row gap=8
+        button "‹ previous" on_click: set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1) == -1 else "{$commits[-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1].hash}^!")
+        button "next ›" on_click: set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (len($commits) - 1 if picked == -1 else max(picked - 1, 0)) == -1 else "{$commits[len($commits) - 1 if picked == -1 else max(picked - 1, 0)].hash}^!")
+        button "all commits" selected=(picked == -1) on_click: set picked = -1, stop = 0 run show "{$remote}/{$base}...{$branch}"
+        if picked >= 0
+          text "{len($commits) - picked} of {len($commits)} · {$commits[picked].subject}" fill clip
+          text $commits[picked].hash mono muted
+        else
+          text "{"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" muted fill clip
+      use "diff-view"
+  else
+    text $title class=title_3 clip
+    if $base_ok == ""
+      text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
+    if $base_ok != "" and $branch_ok == ""
+      text "There is no branch {$branch} in this repository." warn white-space="normal"
+    if $base_ok != "" and $branch_ok != "" and len($commits) == 0
+      text "Nothing to push: {$branch} has no commits that {$remote}/{$base} lacks." muted white-space="normal"
+    if len($commits) > 0
+      row gap=8
+        chip $branch accent
+        if $pushed != ""
+          text "on {$remote} too, {len($commits)} {"commit" if len($commits) == 1 else "commits"} to push into {$remote}/{$base}" class=subheadline muted fill clip
+        else
+          text "local only, {len($commits)} {"commit" if len($commits) == 1 else "commits"} to push into {$remote}/{$base}" class=subheadline muted fill clip
+      column border-width=1 border-color="border" border-radius=10 padding-top=4 padding-bottom=4
+        list c, i in filter($graph, it.mark != "-") height=150 selected=(picked == i) on_click: set picked = i, stop = 0 run show "{c.hash}^!" expand
+          row gap=8
+            dot accent rail
+            text c.subject fill clip
+            text c.hash mono muted
+            text when(c.time) muted small
+      for c in filter($graph, it.mark == "-")
+        row gap=8
+          dot muted hollow
+          text "starts from" class=subheadline muted fill
+          text c.hash class=code muted
+          text when(c.time) class=subheadline muted
+        row gap=6 flex-wrap="wrap"
+          for r in filter(split(replace(replace(c.refs, "tag: ", ""), "HEAD -> ", ""), ", "), starts(it, "refs/") and not ends(it, "/HEAD"))
+            chip replace(replace(replace(r, "refs/remotes/", "⇅ "), "refs/tags/", "⚑ "), "refs/heads/", "") good if starts(r, "refs/remotes/") warn if starts(r, "refs/tags/") muted if starts(r, "refs/heads/")
+    text $body white-space="normal"
+    row gap=8 flex-wrap="wrap"
+      if $base_ok != "" and len($commits) > 0
+        button "Create pull request" on_click: run create
+      button "Not yet" on_click: run later
+      if len($commits) > 0
+        button "Review changes" on_click: set picked = -1, stop = 0 run show "{$remote}/{$base}...{$branch}" expand

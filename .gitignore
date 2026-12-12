@@ -1,2 +1,7 @@
 target/
 **/*.rs.bk
+# written into mod folders by Herdr (herdr-app check)
+jsconfig.json
+gpui-kit.d.ts
+# written by `glisk icons mod/icons` (install.sh does it): the icons live in glisk-core
+mod/icons/

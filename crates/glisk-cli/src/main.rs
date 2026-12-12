@@ -19,7 +19,7 @@ glisk: small UIs in a tiny language
   glisk herdr WIDGET DATA                 the shown tree as JSON, for Herdr's glisk mod
   glisk js WIDGET                         the widget as a JavaScript module: its own bind(data, states,
                                            env), importing ../rt.js (a host loads it from .compiled/)
-  glisk ir WIDGET                         the checked widget as JSON, for a host's binder (bind.js):
+  glisk ir WIDGET                         the checked widget as JSON, for a host's binder (rt.js):
                                            the host binds it with its data and state itself
   glisk html  WIDGET DATA                 a self-contained HTML fragment (style, markup, and
                                            for a widget with state, the script that binds it)
@@ -64,7 +64,7 @@ WIDGET is a .glisk file, `@NAME` from the library, or `-e 'TEXT'`. DATA is a .js
 or JSON itself (starting with `{`). --state JSON sets the widget's states ({\"shown\": 1}).
 --color adds ANSI emphasis to text. html: --images inline puts pictures in as data: URIs
 (else their paths as given); --page makes a whole page. A page with state binds again by itself (the
-Herdr mod's bind.js is put in it). The library is --library DIR, else $GLISK_LIBRARY,
+Herdr mod's rt.js is put in it). The library is --library DIR, else $GLISK_LIBRARY,
 else ~/.local/share/glisk/library. text/tree/herdr/html with @NAME and no DATA use its source.
 `when(t)` says a unix time from this computer's clock (\"in 2 h 5 min\").
 

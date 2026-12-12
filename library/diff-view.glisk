@@ -1,0 +1,112 @@
+-- A diff viewer, as a part of other widgets (`use "diff-view"`), laid out as diff-js: the
+-- changed files on the left as a tree (folders, status letters, counts; a click shows that file),
+-- the changes on the right (the file's bar, hunks, line numbers, tinted added and removed lines),
+-- one file at a time or all files, unified or side by side, long lines cut or wrapped. Data: $diff,
+-- a command read with `read: "diff"`. Keys as diff-js: tab next file, a all files, s side by side, w wrap; ] next hunk.
+-- Under 600 px (a pin) the file tree hides behind a "files" button and the buttons wrap.
+state stop = 0
+state all_files = false
+state side = false
+state wrapped = false
+state files_open = false
+column fill gap=8
+  if len($diff.files) > 1
+    key "tab" "next file" set stop = $diff.stops[stop].next_file
+    key "shift-tab" set stop = $diff.stops[stop].prev_file
+  if len($diff.stops) - len($diff.files) > 1
+    key "]" "next hunk" set stop = $diff.stops[stop].next_hunk
+    key "[" set stop = $diff.stops[stop].prev_hunk
+  key "a" "all files" set all_files = not all_files
+  key "s" "side by side" set side = not side
+  key "w" "wrap" set wrapped = not wrapped
+  row gap=8 flex-wrap="wrap"
+    text "1 file" if len($diff.files) == 1 else "{len($diff.files)} files" muted small
+    text "+{$diff.added}" good small
+    text "−{$diff.removed}" bad small
+    text "" fill
+    if width > 0 and width < 600
+      button "files" selected=files_open on_click: set files_open = not files_open
+    button "all files" selected=all_files on_click: set all_files = not all_files
+    button "side by side" selected=side on_click: set side = not side
+    button "wrap" selected=wrapped on_click: set wrapped = not wrapped
+  if len($diff.stops) == 0
+    text "No changes to show." muted
+  if len($diff.stops) > 0 and width > 0 and width < 600 and files_open
+    list n in $diff.tree height=160 selected=(n.kind == "file" and n.file == $diff.stops[stop].file) on_click: set stop = $diff.files[n.file].stop, files_open = false
+      row gap=6
+        text "" width=(n.depth * 14)
+        text n.status good if n.status == "A" bad if n.status == "D" accent if n.status == "R" warn if n.status == "M" width=14
+        text n.name fill clip muted if n.kind == "dir"
+        text "+{n.added}" if n.added > 0 else "" good small
+        text "−{n.removed}" if n.removed > 0 else "" bad small
+  if len($diff.stops) > 0
+    row fill gap=12
+      if not (width > 0 and width < 600)
+        column gap=0 width=250
+          list n in $diff.tree selected=(n.kind == "file" and n.file == $diff.stops[stop].file) on_click: set stop = $diff.files[n.file].stop
+            row gap=6
+              text "" width=(n.depth * 14)
+              text n.status good if n.status == "A" bad if n.status == "D" accent if n.status == "R" warn if n.status == "M" width=14
+              text n.name fill clip muted if n.kind == "dir"
+              text "+{n.added}" if n.added > 0 else "" good small
+              text "−{n.removed}" if n.removed > 0 else "" bad small
+        column tint gap=0 width=1
+          text ""
+      column fill gap=4
+        -- one file: its bar above the list (all files: each file has its bar in the list)
+        if not all_files
+          row tint gap=8
+            text $diff.files[$diff.stops[stop].file].status strong good if $diff.files[$diff.stops[stop].file].status == "A" bad if $diff.files[$diff.stops[stop].file].status == "D" accent if $diff.files[$diff.stops[stop].file].status == "R" warn if $diff.files[$diff.stops[stop].file].status == "M"
+            row fill gap=0
+              text $diff.files[$diff.stops[stop].file].dir muted clip
+              text $diff.files[$diff.stops[stop].file].name fill clip
+            text "−{$diff.files[$diff.stops[stop].file].removed}" bad small
+            text "+{$diff.files[$diff.stops[stop].file].added}" good small
+        if not side
+          list r, i in slice($diff.rows, 0 if all_files else $diff.files[$diff.stops[stop].file].row + 1, len($diff.rows) if all_files else $diff.files[$diff.stops[stop].file].end) scroll-to=($diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
+            if r.kind == "file"
+              row tint gap=8
+                text $diff.files[r.file].status mono strong good if $diff.files[r.file].status == "A" bad if $diff.files[r.file].status == "D" accent if $diff.files[r.file].status == "R" warn if $diff.files[r.file].status == "M"
+                row fill gap=0
+                  text $diff.files[r.file].dir mono muted
+                  text $diff.files[r.file].name mono strong fill accent if r.file == $diff.stops[stop].file
+                text "−{$diff.files[r.file].removed}" mono bad
+                text "+{$diff.files[r.file].added}" mono good
+            else
+              if r.kind == "end"
+                text "end of {r.text}{"  ·  tab for the next file" if not all_files and r.file < len($diff.files) - 1 else ""}" mono muted small clip
+              else
+                if r.kind == "hunk"
+                  text "⋯ {r.text}" mono clip muted if i != $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1) accent if i == $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)
+                else
+                  row tint if r.kind == "add" or r.kind == "del" good if r.kind == "add" bad if r.kind == "del" gap=8
+                    text r.old mono muted right width=32
+                    text r.new mono muted right width=32
+                    text "+" if r.kind == "add" else "−" if r.kind == "del" else "" mono good if r.kind == "add" bad if r.kind == "del" width=8
+                    text r.text mono clip fill muted if r.kind == "note" sync-scroll code=("" if r.kind == "note" else $diff.files[r.file].path) white-space=("normal" if wrapped else "nowrap")
+        if side
+          list r, i in slice($diff.split, 0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1, len($diff.split) if all_files else $diff.files[$diff.stops[stop].file].split_end) scroll-to=($diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
+            if r.kind == "file"
+              row tint gap=8
+                text $diff.files[r.file].status mono strong good if $diff.files[r.file].status == "A" bad if $diff.files[r.file].status == "D" accent if $diff.files[r.file].status == "R" warn if $diff.files[r.file].status == "M"
+                row fill gap=0
+                  text $diff.files[r.file].dir mono muted
+                  text $diff.files[r.file].name mono strong fill accent if r.file == $diff.stops[stop].file
+                text "−{$diff.files[r.file].removed}" mono bad
+                text "+{$diff.files[r.file].added}" mono good
+            else
+              if r.kind == "pair"
+                row gap=4
+                  row fill tint if r.old_kind == "del" bad if r.old_kind == "del" gap=8
+                    text r.old mono muted right width=32
+                    text "−" if r.old_kind == "del" else "" mono bad width=8
+                    text r.old_text mono clip fill sync-scroll code=$diff.files[r.file].path white-space=("normal" if wrapped else "nowrap")
+                  row fill tint if r.new_kind == "add" good if r.new_kind == "add" gap=8
+                    text r.new mono muted right width=32
+                    text "+" if r.new_kind == "add" else "" mono good width=8
+                    text r.new_text mono clip fill sync-scroll code=$diff.files[r.file].path white-space=("normal" if wrapped else "nowrap")
+              else
+                if r.kind == "end"
+                  text "end of {r.text}{"  ·  tab for the next file" if not all_files and r.file < len($diff.files) - 1 else ""}" mono muted small clip
+                else
+                  text "⋯ {r.text}" if r.kind == "hunk" else r.text mono clip muted if i != $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1) accent if i == $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)

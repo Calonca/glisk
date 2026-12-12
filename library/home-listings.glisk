@@ -1,0 +1,41 @@
+-- A few home listings shown one at a time, stepped through with numbered buttons: a large photo,
+-- the rent as the main number with a mark against the budget (under, on, over), size and rooms,
+-- commute times as bars with the lines taken, and features as chips with icons.
+-- Use it to compare flats, rooms or other places to rent or buy, or any items that have a
+-- photo, a price and a few travel times.
+state shown = 0
+column gap=10
+  row gap=2 padding=2 border-width=1 border-color="border" border-radius=8 align-self="start"
+    for h, i in $homes
+      button "{i + 1}  {h.zone}" selected=(shown == i) border-width=0 background-color=("selected" if shown == i else "transparent") on_click: set shown = i
+  row gap=14 flex-wrap="wrap"
+    if $homes[shown].photo != ""
+      image $homes[shown].photo width=272 height=204 border-radius=10
+    else
+      column gap=4 width=272
+        icon image muted width=28
+        text "no photo" class=body muted
+    column gap=7
+      row gap=6
+        text $homes[shown].rent_text class=large_title
+        text "/ month" class=body muted
+      row gap=6
+        if $homes[shown].rent <= $budget - 150
+          chip "Under budget" good icon=dot
+        else
+          if $homes[shown].rent <= $budget
+            chip "On budget" accent icon=dot
+          else
+            chip "Over budget" bad icon=dot
+        chip "{$homes[shown].size} · {$homes[shown].rooms}" icon="area"
+      text $homes[shown].title class=headline clip
+      for c in $homes[shown].commutes
+        row gap=6
+          icon train muted
+          text c.place class=callout muted width=64
+          bar c.minutes good if c.minutes <= 30 bad if c.minutes > 45 max=60
+          text "{c.minutes} min" class=code_small width=50
+          text c.via class=subheadline muted clip width=52
+  row gap=6 flex-wrap="wrap"
+    for f in $homes[shown].features
+      chip f.label icon=f.icon

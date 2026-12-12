@@ -1,6 +1,6 @@
-// The web target in the page: a shown tree (from bind.js) as the markup src/html.rs `body` makes,
+// The web target in the page: a shown tree (from rt.js) as the markup src/html.rs `body` makes,
 // so a page binds and draws again without the program. Put into the page by `glisk html` with
-// bind.js; the tests check it gives what html.rs gives.
+// rt.js; the tests check it gives what html.rs gives.
 
 
 function esc(s) {
@@ -54,7 +54,7 @@ function imageSize(w, h) {
   return [120, 90];
 }
 
-// the markup each row node made, kept while bind.js reuses the node
+// the markup each row node made, kept while rt.js reuses the node
 const rowHtml = new WeakMap();
 
 // A node's CSS attributes as a `style` (as html.rs `css_style`).

@@ -1,0 +1,10 @@
+-- A number over time as a line and as columns, with its latest value in large under the title.
+-- Use it for a history or trend: build times over commits, daily counts, a metric
+-- across runs.
+column gap=8
+  text $what class=label muted
+  row gap=6 align-items="end"
+    text "{$values[len($values) - 1]}" class=title
+    text $unit class=body muted padding-bottom=4
+  chart $values kind="line" height=60
+  chart $values kind="bars" height=30

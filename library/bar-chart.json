@@ -1,0 +1,6 @@
+{"title": "Tests per crate", "items": [
+  {"label": "core", "value": 41},
+  {"label": "cli", "value": 12},
+  {"label": "wasm", "value": 7},
+  {"label": "layout", "value": 23}
+]}

@@ -1,0 +1,925 @@
+{
+  "diff": {
+    "added": 16,
+    "files": [
+      {
+        "added": 8,
+        "dir": "src/",
+        "end": 17,
+        "longest": 67,
+        "name": "forecast.rs",
+        "old_path": "",
+        "path": "src/forecast.rs",
+        "removed": 2,
+        "row": 0,
+        "split_end": 15,
+        "split_row": 0,
+        "status": "M",
+        "stop": 0
+      },
+      {
+        "added": 6,
+        "dir": "src/",
+        "end": 29,
+        "longest": 56,
+        "name": "notify.rs",
+        "old_path": "",
+        "path": "src/notify.rs",
+        "removed": 0,
+        "row": 17,
+        "split_end": 27,
+        "split_row": 15,
+        "status": "M",
+        "stop": 2
+      },
+      {
+        "added": 0,
+        "dir": "",
+        "end": 34,
+        "longest": 5,
+        "name": "old_alerts.txt",
+        "old_path": "",
+        "path": "old_alerts.txt",
+        "removed": 2,
+        "row": 29,
+        "split_end": 32,
+        "split_row": 27,
+        "status": "D",
+        "stop": 4
+      },
+      {
+        "added": 2,
+        "dir": "",
+        "end": 42,
+        "longest": 164,
+        "name": "README.md",
+        "old_path": "",
+        "path": "README.md",
+        "removed": 1,
+        "row": 34,
+        "split_end": 39,
+        "split_row": 32,
+        "status": "M",
+        "stop": 6
+      }
+    ],
+    "longest": 164,
+    "removed": 5,
+    "rows": [
+      {
+        "file": 0,
+        "kind": "file",
+        "new": "",
+        "old": "",
+        "text": "src/forecast.rs"
+      },
+      {
+        "file": 0,
+        "kind": "hunk",
+        "new": "",
+        "old": "",
+        "text": "impl Forecast {"
+      },
+      {
+        "file": 0,
+        "kind": "same",
+        "new": 41,
+        "old": 41,
+        "text": "    pub fn frost_days(&self) -> Vec<Day> {"
+      },
+      {
+        "file": 0,
+        "kind": "del",
+        "new": "",
+        "old": 42,
+        "text": "        self.days.iter().filter(|d| d.low < 0.0).cloned().collect()"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 42,
+        "old": "",
+        "text": "        self.days"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 43,
+        "old": "",
+        "text": "            .iter()"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 44,
+        "old": "",
+        "text": "            .take(LOOKAHEAD)"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 45,
+        "old": "",
+        "text": "            .filter(|d| d.low < FROST_AT)"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 46,
+        "old": "",
+        "text": "            .cloned()"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 47,
+        "old": "",
+        "text": "            .collect()"
+      },
+      {
+        "file": 0,
+        "kind": "same",
+        "new": 48,
+        "old": 43,
+        "text": "    }"
+      },
+      {
+        "file": 0,
+        "kind": "same",
+        "new": 49,
+        "old": 44,
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "del",
+        "new": "",
+        "old": 45,
+        "text": "    const LOOKAHEAD: usize = 1;"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 50,
+        "old": "",
+        "text": "    const LOOKAHEAD: usize = 2;"
+      },
+      {
+        "file": 0,
+        "kind": "add",
+        "new": 51,
+        "old": "",
+        "text": "    const FROST_AT: f64 = 0.5;"
+      },
+      {
+        "file": 0,
+        "kind": "same",
+        "new": 52,
+        "old": 46,
+        "text": "}"
+      },
+      {
+        "file": 0,
+        "kind": "end",
+        "new": "",
+        "old": "",
+        "text": "forecast.rs"
+      },
+      {
+        "file": 1,
+        "kind": "file",
+        "new": "",
+        "old": "",
+        "text": "src/notify.rs"
+      },
+      {
+        "file": 1,
+        "kind": "hunk",
+        "new": "",
+        "old": "",
+        "text": "pub fn daily(f: &Forecast) -> Vec<Note> {"
+      },
+      {
+        "file": 1,
+        "kind": "same",
+        "new": 12,
+        "old": 12,
+        "text": "    let mut notes = Vec::new();"
+      },
+      {
+        "file": 1,
+        "kind": "add",
+        "new": 13,
+        "old": "",
+        "text": "    for d in f.frost_days() {"
+      },
+      {
+        "file": 1,
+        "kind": "add",
+        "new": 14,
+        "old": "",
+        "text": "        notes.push(Note::warn(format!("
+      },
+      {
+        "file": 1,
+        "kind": "add",
+        "new": 15,
+        "old": "",
+        "text": "            \"Frost expected on {}: cover the seedlings\","
+      },
+      {
+        "file": 1,
+        "kind": "add",
+        "new": 16,
+        "old": "",
+        "text": "            d.name()"
+      },
+      {
+        "file": 1,
+        "kind": "add",
+        "new": 17,
+        "old": "",
+        "text": "        )));"
+      },
+      {
+        "file": 1,
+        "kind": "add",
+        "new": 18,
+        "old": "",
+        "text": "    }"
+      },
+      {
+        "file": 1,
+        "kind": "same",
+        "new": 19,
+        "old": 13,
+        "text": "    notes"
+      },
+      {
+        "file": 1,
+        "kind": "same",
+        "new": 20,
+        "old": 14,
+        "text": "}"
+      },
+      {
+        "file": 1,
+        "kind": "end",
+        "new": "",
+        "old": "",
+        "text": "notify.rs"
+      },
+      {
+        "file": 2,
+        "kind": "file",
+        "new": "",
+        "old": "",
+        "text": "old_alerts.txt"
+      },
+      {
+        "file": 2,
+        "kind": "hunk",
+        "new": "",
+        "old": "",
+        "text": ""
+      },
+      {
+        "file": 2,
+        "kind": "del",
+        "new": "",
+        "old": 1,
+        "text": "frost"
+      },
+      {
+        "file": 2,
+        "kind": "del",
+        "new": "",
+        "old": 2,
+        "text": "wind"
+      },
+      {
+        "file": 2,
+        "kind": "end",
+        "new": "",
+        "old": "",
+        "text": "old_alerts.txt"
+      },
+      {
+        "file": 3,
+        "kind": "file",
+        "new": "",
+        "old": "",
+        "text": "README.md"
+      },
+      {
+        "file": 3,
+        "kind": "hunk",
+        "new": "",
+        "old": "",
+        "text": "Garden helper"
+      },
+      {
+        "file": 3,
+        "kind": "same",
+        "new": 3,
+        "old": 3,
+        "text": "It reads the forecast each morning and writes the day's notes."
+      },
+      {
+        "file": 3,
+        "kind": "del",
+        "new": "",
+        "old": 4,
+        "text": "Frost warnings cover the next day."
+      },
+      {
+        "file": 3,
+        "kind": "add",
+        "new": 4,
+        "old": "",
+        "text": "Frost warnings cover the next two days, with the lowest temperature expected and the hour it is reached, so there is time to cover the seedlings the evening before."
+      },
+      {
+        "file": 3,
+        "kind": "add",
+        "new": 5,
+        "old": "",
+        "text": "Set GARDEN_FROST_AT to change the threshold."
+      },
+      {
+        "file": 3,
+        "kind": "same",
+        "new": 6,
+        "old": 5,
+        "text": ""
+      },
+      {
+        "file": 3,
+        "kind": "end",
+        "new": "",
+        "old": "",
+        "text": "README.md"
+      }
+    ],
+    "split": [
+      {
+        "file": 0,
+        "kind": "file",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "src/forecast.rs"
+      },
+      {
+        "file": 0,
+        "kind": "hunk",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "impl Forecast {"
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 41,
+        "new_kind": "same",
+        "new_text": "    pub fn frost_days(&self) -> Vec<Day> {",
+        "old": 41,
+        "old_kind": "same",
+        "old_text": "    pub fn frost_days(&self) -> Vec<Day> {",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 42,
+        "new_kind": "add",
+        "new_text": "        self.days",
+        "old": 42,
+        "old_kind": "del",
+        "old_text": "        self.days.iter().filter(|d| d.low < 0.0).cloned().collect()",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 43,
+        "new_kind": "add",
+        "new_text": "            .iter()",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 44,
+        "new_kind": "add",
+        "new_text": "            .take(LOOKAHEAD)",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 45,
+        "new_kind": "add",
+        "new_text": "            .filter(|d| d.low < FROST_AT)",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 46,
+        "new_kind": "add",
+        "new_text": "            .cloned()",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 47,
+        "new_kind": "add",
+        "new_text": "            .collect()",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 48,
+        "new_kind": "same",
+        "new_text": "    }",
+        "old": 43,
+        "old_kind": "same",
+        "old_text": "    }",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 49,
+        "new_kind": "same",
+        "new_text": "",
+        "old": 44,
+        "old_kind": "same",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 50,
+        "new_kind": "add",
+        "new_text": "    const LOOKAHEAD: usize = 2;",
+        "old": 45,
+        "old_kind": "del",
+        "old_text": "    const LOOKAHEAD: usize = 1;",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 51,
+        "new_kind": "add",
+        "new_text": "    const FROST_AT: f64 = 0.5;",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "pair",
+        "new": 52,
+        "new_kind": "same",
+        "new_text": "}",
+        "old": 46,
+        "old_kind": "same",
+        "old_text": "}",
+        "text": ""
+      },
+      {
+        "file": 0,
+        "kind": "end",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "forecast.rs"
+      },
+      {
+        "file": 1,
+        "kind": "file",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "src/notify.rs"
+      },
+      {
+        "file": 1,
+        "kind": "hunk",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "pub fn daily(f: &Forecast) -> Vec<Note> {"
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 12,
+        "new_kind": "same",
+        "new_text": "    let mut notes = Vec::new();",
+        "old": 12,
+        "old_kind": "same",
+        "old_text": "    let mut notes = Vec::new();",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 13,
+        "new_kind": "add",
+        "new_text": "    for d in f.frost_days() {",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 14,
+        "new_kind": "add",
+        "new_text": "        notes.push(Note::warn(format!(",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 15,
+        "new_kind": "add",
+        "new_text": "            \"Frost expected on {}: cover the seedlings\",",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 16,
+        "new_kind": "add",
+        "new_text": "            d.name()",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 17,
+        "new_kind": "add",
+        "new_text": "        )));",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 18,
+        "new_kind": "add",
+        "new_text": "    }",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 19,
+        "new_kind": "same",
+        "new_text": "    notes",
+        "old": 13,
+        "old_kind": "same",
+        "old_text": "    notes",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "pair",
+        "new": 20,
+        "new_kind": "same",
+        "new_text": "}",
+        "old": 14,
+        "old_kind": "same",
+        "old_text": "}",
+        "text": ""
+      },
+      {
+        "file": 1,
+        "kind": "end",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "notify.rs"
+      },
+      {
+        "file": 2,
+        "kind": "file",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "old_alerts.txt"
+      },
+      {
+        "file": 2,
+        "kind": "hunk",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 2,
+        "kind": "pair",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": 1,
+        "old_kind": "del",
+        "old_text": "frost",
+        "text": ""
+      },
+      {
+        "file": 2,
+        "kind": "pair",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": 2,
+        "old_kind": "del",
+        "old_text": "wind",
+        "text": ""
+      },
+      {
+        "file": 2,
+        "kind": "end",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "old_alerts.txt"
+      },
+      {
+        "file": 3,
+        "kind": "file",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "README.md"
+      },
+      {
+        "file": 3,
+        "kind": "hunk",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "Garden helper"
+      },
+      {
+        "file": 3,
+        "kind": "pair",
+        "new": 3,
+        "new_kind": "same",
+        "new_text": "It reads the forecast each morning and writes the day's notes.",
+        "old": 3,
+        "old_kind": "same",
+        "old_text": "It reads the forecast each morning and writes the day's notes.",
+        "text": ""
+      },
+      {
+        "file": 3,
+        "kind": "pair",
+        "new": 4,
+        "new_kind": "add",
+        "new_text": "Frost warnings cover the next two days, with the lowest temperature expected and the hour it is reached, so there is time to cover the seedlings the evening before.",
+        "old": 4,
+        "old_kind": "del",
+        "old_text": "Frost warnings cover the next day.",
+        "text": ""
+      },
+      {
+        "file": 3,
+        "kind": "pair",
+        "new": 5,
+        "new_kind": "add",
+        "new_text": "Set GARDEN_FROST_AT to change the threshold.",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 3,
+        "kind": "pair",
+        "new": 6,
+        "new_kind": "same",
+        "new_text": "",
+        "old": 5,
+        "old_kind": "same",
+        "old_text": "",
+        "text": ""
+      },
+      {
+        "file": 3,
+        "kind": "end",
+        "new": "",
+        "new_kind": "",
+        "new_text": "",
+        "old": "",
+        "old_kind": "",
+        "old_text": "",
+        "text": "README.md"
+      }
+    ],
+    "stops": [
+      {
+        "file": 0,
+        "kind": "file",
+        "next_file": 2,
+        "next_hunk": 1,
+        "prev_file": 0,
+        "prev_hunk": 0,
+        "row": 0,
+        "split_row": 0
+      },
+      {
+        "file": 0,
+        "kind": "hunk",
+        "next_file": 2,
+        "next_hunk": 3,
+        "prev_file": 0,
+        "prev_hunk": 1,
+        "row": 1,
+        "split_row": 1
+      },
+      {
+        "file": 1,
+        "kind": "file",
+        "next_file": 4,
+        "next_hunk": 3,
+        "prev_file": 0,
+        "prev_hunk": 1,
+        "row": 17,
+        "split_row": 15
+      },
+      {
+        "file": 1,
+        "kind": "hunk",
+        "next_file": 4,
+        "next_hunk": 5,
+        "prev_file": 2,
+        "prev_hunk": 1,
+        "row": 18,
+        "split_row": 16
+      },
+      {
+        "file": 2,
+        "kind": "file",
+        "next_file": 6,
+        "next_hunk": 5,
+        "prev_file": 2,
+        "prev_hunk": 3,
+        "row": 29,
+        "split_row": 27
+      },
+      {
+        "file": 2,
+        "kind": "hunk",
+        "next_file": 6,
+        "next_hunk": 7,
+        "prev_file": 4,
+        "prev_hunk": 3,
+        "row": 30,
+        "split_row": 28
+      },
+      {
+        "file": 3,
+        "kind": "file",
+        "next_file": 6,
+        "next_hunk": 7,
+        "prev_file": 4,
+        "prev_hunk": 5,
+        "row": 34,
+        "split_row": 32
+      },
+      {
+        "file": 3,
+        "kind": "hunk",
+        "next_file": 7,
+        "next_hunk": 7,
+        "prev_file": 6,
+        "prev_hunk": 5,
+        "row": 35,
+        "split_row": 33
+      }
+    ],
+    "tree": [
+      {
+        "added": 14,
+        "depth": 0,
+        "file": 0,
+        "kind": "dir",
+        "name": "src/",
+        "removed": 2,
+        "status": ""
+      },
+      {
+        "added": 8,
+        "depth": 1,
+        "file": 0,
+        "kind": "file",
+        "name": "forecast.rs",
+        "removed": 2,
+        "status": "M"
+      },
+      {
+        "added": 6,
+        "depth": 1,
+        "file": 1,
+        "kind": "file",
+        "name": "notify.rs",
+        "removed": 0,
+        "status": "M"
+      },
+      {
+        "added": 0,
+        "depth": 0,
+        "file": 2,
+        "kind": "file",
+        "name": "old_alerts.txt",
+        "removed": 2,
+        "status": "D"
+      },
+      {
+        "added": 2,
+        "depth": 0,
+        "file": 3,
+        "kind": "file",
+        "name": "README.md",
+        "removed": 1,
+        "status": "M"
+      }
+    ]
+  }
+}

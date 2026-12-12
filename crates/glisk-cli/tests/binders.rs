@@ -1,7 +1,6 @@
 //! The two binders give the same tree: the Rust one (the command line, `glisk herdr`) and the
-//! host's (mods/glisk/bind.js, run in Herdr's mod and in web pages), on a shared corpus of
-//! widgets, data, states and widths. Needs `node` and the mod's runtime (`mod/rt.js`); without
-//! either the test says so and passes.
+//! host's (the Herdr mod's runtime, mod/rt.js, run in Herdr and in web pages), on a shared corpus
+//! of widgets, data, states and widths. Needs `node`; without it the test says so and passes.
 
 use glisk::bind::Env;
 use glisk::json::{parse as json, Value};
@@ -22,8 +21,7 @@ pub fn corpus() -> Vec<(String, String, Value, Value, Env)> {
     let mut out = Vec::new();
     let now = Some(1_790_000_000.0);
     let lib = ["bar-chart", "picture-grid", "before-after", "option-preview", "trend-line", "home-listings", "numbers-with-actions", "agent-status", "usage-limits", "usage-numbers", "pull-request", "diff-view", "diff"];
-    // the library's widgets, when the repository's `library/` is in this checkout
-    let lib = if std::path::Path::new("../../library").exists() { &lib[..] } else { &[] };
+    // the library's widgets
     for name in lib {
         let src = with_parts(name);
         let data = json(&std::fs::read_to_string(format!("../../library/{name}.json")).unwrap()).unwrap();
@@ -244,13 +242,13 @@ for l in take(filter($lines, count(filter($lines, it.n < 3)) > 2 and it.n % 50 =
     for state in ["{}", r#"{"dbg":false}"#, r#"{"dbg":false,"err":false,"q":"x1"}"#, r#"{"q":"x1"}"#] {
         out.push(("long lists".to_string(), long_src.to_string(), long_data.clone(), json(state).unwrap(), Env { now, full: false, width: None, height: None }));
     }
-    // the same lists fetched again with some lines changed and some added: bind.js takes over
+    // the same lists fetched again with some lines changed and some added: rt.js takes over
     // what it worked out for the lines still there (a new array, equal items)
     let changed = Value::obj(vec![("lines", Value::List((0..320).map(|i| Value::obj(vec![("n", Value::Num((i % 300) as f64)), ("t", Value::s(if i % 37 == 5 { format!("E changed{i}") } else { format!("{} x{}", ["D", "I", "W", "E"][i % 4], i % 300) }))])).collect()))]);
     for state in ["{}", r#"{"dbg":false}"#, r#"{"q":"x1"}"#] {
         out.push(("long lists fetched again".to_string(), long_src.to_string(), changed.clone(), json(state).unwrap(), Env { now, full: false, width: None, height: None }));
     }
-    // a long list sorted by texts with ties, both ways (bind.js sorts them with the engine's own sort)
+    // a long list sorted by texts with ties, both ways (rt.js sorts them with the engine's own sort)
     let sort_src = "state d = false\nfor x in sort($xs, it.k, desc) if d else sort($xs, it.k)\n  text \"{x.k}{x.i}\"\n";
     let sort_data = Value::obj(vec![("xs", Value::List((0..300).map(|i| Value::obj(vec![("k", Value::s(["ab", "a", "b", "", "abc", "B"][(i * 7) % 6])), ("i", Value::Num(i as f64))])).collect()))]);
     for state in ["{}", r#"{"d":true}"#] {
@@ -345,11 +343,6 @@ column gap=10 padding=4
 fn both_binders_give_the_same_tree() {
     if Command::new("node").arg("--version").output().is_err() {
         eprintln!("no node: the binders were not compared");
-        return;
-    }
-    // the host's binder is the Herdr mod's runtime (mod/rt.js), not in every checkout
-    if !std::path::Path::new("../../mod/rt.js").exists() {
-        eprintln!("no mod/rt.js: the binders were not compared");
         return;
     }
     let cases = corpus();
