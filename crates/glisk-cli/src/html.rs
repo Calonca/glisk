@@ -632,15 +632,11 @@ pub fn strip_module(s: &str) -> String {
         .join("\n")
 }
 
-/// Whether this build has the page runtime (the Herdr mod's `mod/rt.js`, see build.rs). Without
-/// it a page keeps its markup, but its script cannot bind it again after a click.
-pub const PAGE_RUNTIME: bool = !cfg!(glisk_no_rt);
-
 /// The runtime and the web renderer, in one scope for the page's script: rt.js is the Herdr
 /// mod's own, so the page binds exactly as Herdr does.
 pub fn page_library() -> String {
     let m = |s: &str| strip_module(s);
-    format!("{}\n{}", m(include_str!(concat!(env!("OUT_DIR"), "/rt.js"))), m(include_str!("web.js")))
+    format!("{}\n{}", m(include_str!("../../../mod/rt.js")), m(include_str!("web.js")))
 }
 
 /// The widget compiled (`glisk js`), as `W` with its `bind` and `ir`, in the page's scope.

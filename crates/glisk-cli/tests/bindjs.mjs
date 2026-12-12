@@ -1,10 +1,10 @@
-// Runs the host's binder (mods/glisk/bind.js) and the page's renderer (src/web.js), loaded as a
+// Runs the host's binder (mod/rt.js) and the page's renderer (src/web.js), loaded as a
 // web page loads them (one scope, `export`s dropped), on cases: one JSON per line on stdin
 // ({ir, data, state, env, icons}), one {tree, html} (or {error}) per line out. Each case is bound
 // after binds of the same IR under other states, so rows kept from them are tested too.
 import { readFileSync } from "node:fs";
 // A compiled widget (`glisk js`, its `import` and `export`s dropped) is loaded in the same scope
-// as bind.js and rt.js, and its tree compared too.
+// as rt.js and web.js, and its tree compared too.
 const strip = (s) => s.replace(/^import .*$/gm, "").replace(/^export \{.*$/gm, "").replaceAll("export function ", "function ").replaceAll("export const ", "const ");
 const code = strip(readFileSync(new URL("../../../mod/rt.js", import.meta.url), "utf8")) + "\n" + strip(readFileSync(new URL("../src/web.js", import.meta.url), "utf8"));
 const { bind, states, materialize, html, load } = new Function(`${code}\nreturn { bind, states, materialize, html, load: (src) => eval("(() => {" + src + "\\nreturn { bind, ir };})()") };`)();
