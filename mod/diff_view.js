@@ -11,6 +11,8 @@
 //   homeOf(m)      that machine's home folder, for a `dir` starting with "~"
 //   icon(name)     a path for svg() (chevrons), as render.js's
 //   timing         log how long reading and laying out took
+//   picture(p, cx) show a picture (a path under Herdr's folder) large: a picture file is drawn as
+//                  its pictures, before and after, read from git into .glisk-cache/diff
 //
 // Reading: frame 0 shows the files the widget passed (`files`, from `read: "diff-stat"`); then
 // git lists the range (name-status and numstat, untracked files for the working tree) and reads
@@ -23,7 +25,7 @@
 // Rows are LINE_ROW high, one per piece of a wrapped line (a uniform list: no row is measured),
 // laid out 8 ms at a time with the last rows showing meanwhile.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle, h_resizable, v_resizable, resizable_panel } from "gpui-base";
 import { exec, theme, settings, home, appHome, readTextFile, writeTextFile } from "herdr";
 import * as herdr from "herdr";
@@ -134,6 +136,70 @@ function runs(list, size, { truncate = false } = {}) {
 }
 const label = (text, size = 13) => div().text_size(size).whitespace_nowrap().flex_shrink_0().child(text);
 const muted = (text, t) => div().text_size(13).text_color(t.muted).child(text);
+
+// A picture file (by its name): shown as pictures, before and after, not as lines.
+const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
+const isPicture = (path) => PICTURE.test(path);
+// Pictures larger than this are not read (their text in base64 must stay under exec's 8 MiB).
+const PICTURE_MAX = 5000000;
+// One side of a picture, on the machine git runs on. $1: "blob" (git's, $2 "rev:path") or "file"
+// (the working tree's, $2 its path); $3 "info": its size in bytes and git's id of its content
+// (the name it is kept under here), else its bytes in base64.
+const PICTURE_READ = String.raw`if [ "$3" = info ]; then
+  if [ "$1" = blob ]; then echo "$(git cat-file -s "$2") $(git rev-parse --verify --quiet "$2")"
+  else echo "$(wc -c < "$2" | tr -d ' ') $(git hash-object -- "$2")"; fi
+else
+  if [ "$1" = blob ]; then git cat-file blob "$2"; else cat -- "$2"; fi | base64 | tr -d '\n'
+fi`;
+// Here: the base64 file decoded to the picture (removed after), its size in pixels printed.
+const PICTURE_DECODE = String.raw`
+import base64, os, re, struct, sys
+src, out = sys.argv[1], sys.argv[2]
+if not os.path.exists(out):
+    with open(src, "rb") as f: data = base64.b64decode(f.read())
+    with open(out + ".part", "wb") as f: f.write(data)
+    os.replace(out + ".part", out)
+try: os.remove(src)
+except OSError: pass
+with open(out, "rb") as f: b = f.read()
+w = h = 0
+try:
+    if b[:8] == b"\x89PNG\r\n\x1a\n": w, h = struct.unpack(">II", b[16:24])
+    elif b[:4] == b"GIF8": w, h = struct.unpack("<HH", b[6:10])
+    elif b[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(b):
+            if b[i] != 0xFF: i += 1; continue
+            m = b[i + 1]
+            if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7: i += 2; continue
+            n = struct.unpack(">H", b[i + 2:i + 4])[0]
+            if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                h, w = struct.unpack(">HH", b[i + 5:i + 9]); break
+            i += 2 + n
+    elif b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        k = b[12:16]
+        if k == b"VP8 ": w, h = (struct.unpack("<H", b[26:28])[0] & 0x3FFF), (struct.unpack("<H", b[28:30])[0] & 0x3FFF)
+        elif k == b"VP8L":
+            v = struct.unpack("<I", b[21:25])[0]; w, h = (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1
+        elif k == b"VP8X": w, h = int.from_bytes(b[24:27], "little") + 1, int.from_bytes(b[27:30], "little") + 1
+    else:
+        t = b[:65536].decode("utf-8", "replace")
+        m = re.search(r"<svg\b[^>]*>", t, re.S)
+        if m:
+            tag = m.group(0)
+            num = lambda a: (lambda x: float(x.group(1)) if x else 0)(re.search(a + r"""\s*=\s*["']\s*([0-9.]+)\s*(px)?\s*["']""", tag))
+            w, h = num(r"\bwidth"), num(r"\bheight")
+            vb = re.search(r"""viewBox\s*=\s*["']([^"']*)["']""", tag)
+            if vb and not (w and h):
+                p = [float(x) for x in re.split(r"[\s,]+", vb.group(1).strip())]
+                if len(p) == 4: w, h = (w or p[2]), (h or p[3])
+            if not (w and h): w, h = 300, 150
+except Exception: pass
+print(int(round(w)), int(round(h)))
+`;
+// Pictures decoded already (their file's name: its pixels), for every view.
+const picturesKept = new Map();
+const bytesText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 // The view's settings, kept for every diff opened (glisk's and facts' alike).
 const SETTINGS = () => `${appHome()}/diff-settings.json`;
@@ -389,7 +455,7 @@ export class DiffView extends View {
     if (!repo.range && (force || repo.stage !== "failed")) repo.stage = "resolving";
     this.reading = true;
     if (force) {
-      repo.diffs.clear(); repo.cut.clear(); repo.version++; repo.stamp = "";
+      repo.diffs.clear(); repo.cut.clear(); repo.pictures?.clear(); repo.version++; repo.stamp = "";
     }
     this.busy = true;
     cx.spawn(async (cx) => {
@@ -406,7 +472,7 @@ export class DiffView extends View {
           const same = repo.stamp === "" && repo.seeded && files.length === repo.files.length && files.every((f, i) => f.path === repo.files[i]?.path);
           repo.tree = buildTree(files); repo.shown = null; repo.files = files; repo.seeded = false;
           if (!same) {
-            repo.diffs.clear(); repo.cut.clear(); repo.pending.clear();
+            repo.diffs.clear(); repo.cut.clear(); repo.pending.clear(); repo.pictures?.clear();
           }
           repo.version++; repo.stamp = stamp;
         }
@@ -817,6 +883,11 @@ export class DiffView extends View {
         yield { k: "notice", file: i, text: "untracked: git doesn't have its content, so it can't be shown here" };
         return;
       }
+      // (drawn as pictures only when it is the one file shown)
+      if (isPicture(f.path)) {
+        yield { k: "notice", file: i, text: "a picture: shown when it is the one file shown (a: all files off)" };
+        return;
+      }
       const d = repo.diffs.get(f.path);
       if (!d) {
         yield { k: "notice", file: i, text: "reading…" };
@@ -1048,7 +1119,7 @@ export class DiffView extends View {
     if (cut >= 0) list.push({ text: f.path.slice(0, cut + 1), color: p.subtext });
     const counts = f.added !== null && f.removed !== null
       ? [{ text: `−${f.removed}`, color: p.red }, { text: `  +${f.added}`, color: p.green }]
-      : [{ text: f.status === "?" ? "untracked" : "binary", color: p.muted }];
+      : [{ text: f.status === "?" ? "untracked" : isPicture(f.path) ? "picture" : "binary", color: p.muted }];
     return h_flex().w_full().items_center().p(6).bg(alpha(p.text, "12")).rounded(4).overflow_hidden()
       .child(runs(list, 12)).child(runs([{ text: f.path.slice(cut + 1), color: p.text }], 12).font_semibold())
       .child(div().flex_1().min_w(0)).child(runs(counts, 12));
@@ -1233,6 +1304,7 @@ export class DiffView extends View {
     const f = this.repo.files.find((x) => x.path === this.selected);
     if (!f) return muted("pick a file", t);
     const bar = this.fileBar(f, p);
+    if (!this.allFiles && isPicture(f.path)) return v_flex().gap(6).w_full().h_full().child(bar).child(this.picturePanel(f, p, t));
     this.layRows(cx);
     const rows = this.rows();
     this.fit = this.repo.rowsFit ?? null;
@@ -1275,6 +1347,110 @@ export class DiffView extends View {
         this.redraw();
       });
     return v_flex().gap(6).w_full().h_full().child(bar).child(box).when(!this.wrap, (el) => el.child(this.sideBar(t)));
+  }
+
+  // --- pictures ------------------------------------------------------------------------------
+
+  // A picture file's two sides, read once: `old` and `new` each null (none on that side),
+  // undefined (being read), { path (under Herdr's folder), w, h, bytes }, { bytes, big } or { err }.
+  pictures(f) {
+    const repo = this.repo, range = repo.range;
+    const all = (repo.pictures ??= new Map());
+    let got = all.get(f.path);
+    if (got || !range || !this.cx) return got ?? { old: undefined, new: undefined };
+    got = { old: undefined, new: undefined };
+    all.set(f.path, got);
+    const sides = {
+      old: f.status === "A" || f.status === "?" ? null : ["blob", `${range.base}:${f.oldPath ?? f.path}`],
+      new: f.status === "D" ? null : range.head ? ["blob", `${range.head}:${f.path}`] : ["file", f.path],
+    };
+    for (const side of ["old", "new"]) {
+      if (!sides[side]) {
+        got[side] = null;
+        continue;
+      }
+      this.cx.spawn(async () => {
+        try {
+          got[side] = await this.readPicture(sides[side][0], sides[side][1], f.path);
+        } catch (e) {
+          got[side] = { err: String(e?.message ?? e) };
+        }
+        this.redraw();
+      });
+    }
+    return got;
+  }
+
+  // One side of a picture: its size and id asked of git (where it runs), its bytes brought here
+  // (in base64, as exec returns text) and decoded under Herdr's folder, where image() reads, once
+  // a content.
+  async readPicture(kind, spec, path) {
+    const { dir, machine } = this.place;
+    const run = (what) => exec("sh", ["-c", PICTURE_READ, "sh", kind, spec, what], { cwd: dir || undefined, on: machine ?? undefined, timeout: 60000 });
+    const info = await run("info");
+    const [size, id] = info.stdout.trim().split(/\s+/);
+    const bytes = Number(size);
+    if (info.code !== 0 || !/^[0-9a-f]{7,}$/.test(id ?? "") || !(bytes >= 0)) return { err: failure(info) || "git doesn't have it" };
+    if (bytes > PICTURE_MAX) return { bytes, big: true };
+    const ext = (path.match(PICTURE)?.[1] ?? "png").toLowerCase();
+    const name = `${id}.${ext}`;
+    let px = picturesKept.get(name);
+    if (!px) {
+      const r = await run("data");
+      if (r.code !== 0) return { err: failure(r) };
+      const folder = `${appHome()}/.glisk-cache/diff`;
+      await exec("mkdir", ["-p", folder]);
+      const tmp = `${folder}/${name}.${now()}.b64`;
+      await writeTextFile(tmp, r.stdout.trim(), null);
+      const d = await exec("python3", ["-c", PICTURE_DECODE, tmp, `${folder}/${name}`]);
+      if (d.code !== 0) return { err: failure(d) };
+      const [w, h] = d.stdout.trim().split(/\s+/).map(Number);
+      picturesKept.set(name, (px = [w || 0, h || 0]));
+    }
+    return { path: `.glisk-cache/diff/${name}`, w: px[0], h: px[1], bytes };
+  }
+
+  // A picture file in the diff's place: added, removed (marked so), or before and after side by
+  // side (one above the other when narrow), each with its size in pixels and in bytes, fitted
+  // to its half; clicked, shown large.
+  picturePanel(f, p, t) {
+    const got = this.pictures(f);
+    const z = uiZoom();
+    const W = Math.max(120, this.paneWidth > 0 ? this.paneWidth / z : this.size.width - this.treeWidth - 12);
+    // (the pane less its file's bar)
+    const H = Math.max(120, (this.paneHeight > 0 ? this.paneHeight / z : this.size.height - 40) - 44);
+    const sides = [];
+    if (got.old !== null) sides.push(["old", got.old]);
+    if (got.new !== null) sides.push(["new", got.new]);
+    const two = sides.length === 2, narrow = two && W < 560;
+    const boxW = two && !narrow ? (W - 16) / 2 : W, boxH = (two && narrow ? (H - 16) / 2 : H) - 26;
+    const word = (side) => (!two ? (side === "old" ? "removed" : f.status === "?" ? "untracked" : "added") : side === "old" ? "before" : "after");
+    const colour = (side) => (!two ? (side === "old" ? p.red : p.green) : p.subtext);
+    const one = ([side, pic]) => {
+      const head = [{ text: word(side), color: colour(side) }];
+      if (pic?.w > 0) head.push({ text: `   ${pic.w} × ${pic.h} px`, color: p.subtext });
+      if (pic?.bytes >= 0) head.push({ text: `   ${bytesText(pic.bytes)}`, color: p.muted });
+      let body;
+      if (pic === undefined) body = muted("reading…", t);
+      else if (pic.err) body = div().text_size(12).text_color(t.ansi3).child(`can't read it: ${pic.err}`);
+      else if (pic.big) body = muted(`too large to show here (over ${bytesText(PICTURE_MAX)})`, t);
+      else {
+        const pw = pic.w > 0 ? pic.w : boxW, ph = pic.h > 0 ? pic.h : boxH;
+        // fitted; a small one (an icon) drawn larger, up to 8 times
+        const k = Math.max(0.01, Math.min(boxW / pw, boxH / ph, Math.max(1, Math.min(8, 160 / Math.max(pw, ph)))));
+        const dw = Math.max(1, Math.round(pw * k)), dh = Math.max(1, Math.round(ph * k));
+        const edge = side === "old" && !two ? p.red : side === "new" && !two ? p.green : p.border;
+        body = div().id(`diff-picture-${side}`).cursor_pointer().hover((s) => s.opacity(0.85)).rounded(4).border_1().border_color(edge)
+          .bg(alpha(p.text, "0d")).overflow_hidden().when(side === "old" && !two, (e) => e.opacity(0.6))
+          .child(image(pic.path).w(dw).h(dh))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            this.opts.picture?.(pic.path, cx);
+          });
+      }
+      return v_flex().gap(6).w(boxW).min_w(0).items_start().child(runs(head, 12)).child(body);
+    };
+    return (narrow ? v_flex() : h_flex().items_start()).gap(16).w_full().flex_1().min_h(0).overflow_hidden().pt(4).children(sides.map(one));
   }
 
   // Lights row `i` up, and its pair: the line it was compared with (unified), until another is
@@ -1357,6 +1533,11 @@ export class DiffView extends View {
         if (size.width > 0 && size.width !== this.paneWidth) {
           this.paneWidth = size.width;
           if (this.wrap) this.redraw();
+        }
+        // (a picture is fitted to the pane's height)
+        if (size.height > 0 && size.height !== this.paneHeight) {
+          this.paneHeight = size.height;
+          if (isPicture(this.selected ?? "")) this.redraw();
         }
       });
     if (narrow) {

@@ -1690,6 +1690,11 @@ function showLarge(n, opts, cx) {
     } catch (_) {}
   });
 }
+// A picture under Herdr's folder shown large, as a clicked one (opts: viewer, onViewerClose):
+// for what draws its own pictures (a diff's).
+export function showPicture(path, opts, cx) {
+  showLarge({ path }, { viewer: opts?.viewer, onViewerClose: opts?.onViewerClose }, cx);
+}
 // The dialog's view of a picture `w` × `h` pixels big: fitted, with a press beside it given to
 // `onBeside`.
 export function pictureView(path, [w, h], opts) {

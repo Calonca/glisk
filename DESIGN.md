@@ -1015,8 +1015,9 @@ WASM build (`glisk_run`; try it with `node wasm-try.mjs W D`). The interface for
 INTERFACE.md. Library: `list`, `find`, `show`, `add` (section 5), packages (`source`, `data`,
 `act`, `plan`, `build`, `add --run/--host/--action`): the host runs the commands; glisk only
 stores, checks and tries them. Keys, the hint bar, `read: "diff"`, the `diff-view` part (a file
-tree beside the diff, one file at a time or all files, side by side, wrap) used by the `diff` and
-`pull-request` widgets, code colours, sideways scroll and wrapped rows split at the host's width.
+tree beside the diff, one file at a time or all files, side by side, wrap), the `diff` element the
+`diff` and `pull-request` widgets use (drawn by the Herdr host, which reads git; a picture file is
+shown as its pictures, before and after with their sizes, a click showing one large), code colours, sideways scroll and wrapped rows split at the host's width.
 Not yet: `find` in the WASM build.
 
 ## 7. The web target

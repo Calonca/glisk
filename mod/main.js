@@ -41,7 +41,7 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, VirtualListScrollHandle } from "gpui-base";
 import { exec, props, closeOverlay, setShared, readTextFile, writeTextFile, theme, appHome, checking, settings, home } from "herdr";
-import { DiffView, DiffCtrl, findDiff, CanvasView, ownCanvas, userMoved, userMoves, toEnd, pictureView, renderTree, rowsWanted, handleKey, tabTo, syncLists, syncInputs, followedAtEnd, listEnds, noteFollowEnds, findNode, clickNode, dragRoot, dragPreview, dragging, cancelDrag } from "./render.js";
+import { DiffView, DiffCtrl, findDiff, showPicture, CanvasView, ownCanvas, userMoved, userMoves, toEnd, pictureView, renderTree, rowsWanted, handleKey, tabTo, syncLists, syncInputs, followedAtEnd, listEnds, noteFollowEnds, findNode, clickNode, dragRoot, dragPreview, dragging, cancelDrag } from "./render.js";
 import { bind, warmUp, states, keptStates, forgetUnfinished } from "./rt.js";
 
 // the machine's zone at a time, in seconds east of UTC (`local(t)`)
@@ -919,7 +919,10 @@ export default class Glisk extends View {
   syncDiffs(cx) {
     const views = (this.diffViews ??= new Map());
     const seen = new Set();
-    const opts = { machine: null, homeOf: () => home(), icon: this.iconPath(), timing: !!this.opts?.timing };
+    const opts = {
+      machine: null, homeOf: () => home(), icon: this.iconPath(), timing: !!this.opts?.timing,
+      picture: (path, cx) => showPicture(path, this.treeOpts(), cx),
+    };
     const walk = (n) => {
       if (n.k === "diff") {
         seen.add(n.id);
