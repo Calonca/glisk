@@ -116,8 +116,11 @@ for x in <list>           repeats its children; `for x, i in <list>` also gives 
 list x, i in <list> [as NAME] [selected=<bool>] [height=N] [scroll-to=<number>] [scroll-width=N] [follow] [drag=VALUE]
   [on_click: …] [on_move: …] [on_hover: …] [on_drop: …] [on_scroll: …]
                           a list that scrolls: one row per item (its children), all rows one
-                          height; a click on a row does `on_click`; `scroll-to`: the row scrolled
-                          to the top when it changes; `scroll-width`: its longest line in
+                          height; a click on a row does `on_click`; the `selected` row is kept in
+                          view: when it changes (a key, a click elsewhere) and is out of view, the
+                          list scrolls to it, else it stays put; `scroll-to`: the row scrolled
+                          to the top when it changes, its sideways pan back at its start (a diff's
+                          next file opens at its first column); `scroll-width`: its longest line in
                           characters (0: none), its `sync-scroll` texts then pan sideways together
                           `follow`: kept at its end as rows arrive (a log, a chat), unless
                           the person scrolled up; `on_scroll: set s = ev.at_end`: a true/false
