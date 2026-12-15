@@ -63,7 +63,7 @@ column fill gap=8
             text "−{$diff.files[$diff.stops[stop].file].removed}" bad small
             text "+{$diff.files[$diff.stops[stop].file].added}" good small
         if not side
-          list r, i in slice($diff.rows, 0 if all_files else $diff.files[$diff.stops[stop].file].row + 1, len($diff.rows) if all_files else $diff.files[$diff.stops[stop].file].end) scroll-to=($diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
+          list r, i in slice($diff.rows, 0 if all_files else $diff.files[$diff.stops[stop].file].row + 1, len($diff.rows) if all_files else $diff.files[$diff.stops[stop].file].end) scroll-to=max(0, $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
             if r.kind == "file"
               row tint gap=8
                 text $diff.files[r.file].status mono strong good if $diff.files[r.file].status == "A" bad if $diff.files[r.file].status == "D" accent if $diff.files[r.file].status == "R" warn if $diff.files[r.file].status == "M"
@@ -85,7 +85,7 @@ column fill gap=8
                     text "+" if r.kind == "add" else "−" if r.kind == "del" else "" mono good if r.kind == "add" bad if r.kind == "del" width=8
                     text r.text mono clip fill muted if r.kind == "note" sync-scroll code=("" if r.kind == "note" else $diff.files[r.file].path) white-space=("normal" if wrapped else "nowrap")
         if side
-          list r, i in slice($diff.split, 0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1, len($diff.split) if all_files else $diff.files[$diff.stops[stop].file].split_end) scroll-to=($diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
+          list r, i in slice($diff.split, 0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1, len($diff.split) if all_files else $diff.files[$diff.stops[stop].file].split_end) scroll-to=max(0, $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
             if r.kind == "file"
               row tint gap=8
                 text $diff.files[r.file].status mono strong good if $diff.files[r.file].status == "A" bad if $diff.files[r.file].status == "D" accent if $diff.files[r.file].status == "R" warn if $diff.files[r.file].status == "M"

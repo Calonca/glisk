@@ -661,13 +661,21 @@ if(!el||!root.contains(el)||!el.matches("[data-s],[data-set],[data-send],[data-r
 try{tree=W.bind(spec.data,states(W.ir,spec.state),{now:Date.now()/1000,zone,full:!!spec.full,width:root.clientWidth,height:root.clientHeight,split:false})}catch(e){return}
 const f=findIn(tree,el.dataset.id);if(!f)return;const t=document.createElement("template");t.innerHTML=`<i${clickAttrs(f)}></i>`;const fresh=t.content.firstChild;
 for(const a of ["data-s","data-v","data-set","data-send","data-run"])if(fresh.hasAttribute(a))el.setAttribute(a,fresh.getAttribute(a))},true);
+// a list's selected row that changed (a key, a click elsewhere) brought into view, only if it is
+// out of it: centred, or its top at the view's top when it is taller than the view (as Herdr's)
+const reveal=(l,r)=>{const v=l.getBoundingClientRect(),b=r.getBoundingClientRect();if(b.top>=v.top-0.5&&b.bottom<=v.bottom+0.5)return;
+l.scrollTop+=b.height>v.height?b.top-v.top:(b.top+b.bottom-v.top-v.bottom)/2};
+// what each list's `at` names: its item's key (a diff's next file puts another row at the same
+// place: that is a change too); unknown for the markup the page came with
+let atWas={};const atKeys=(t)=>{const o={};const w=(n)=>{if(n.k==="list"&&n.at>=0&&n.itemKey)o[n.id]=n.itemKey(Math.trunc(n.at));(n.kids??[]).forEach(w)};w(t);return o};
 const again=(extra)=>{boundAt=Date.now();let tree;try{tree=W.bind(spec.data,states(W.ir,spec.state),{now:Date.now()/1000,zone,full:!!spec.full,width:root.clientWidth,height:root.clientHeight,split:false,...extra})}catch(e){return console.warn("glisk:",e)}
-const kept={};for(const l of body.querySelectorAll(".ls"))kept[l.dataset.id]=[l.scrollTop,l.dataset.at,l.scrollTop+l.clientHeight>=l.scrollHeight-2];
+const kept={};for(const l of body.querySelectorAll(".ls"))kept[l.dataset.id]=[l.scrollTop,l.dataset.at,l.scrollTop+l.clientHeight>=l.scrollHeight-2,l.querySelector(":scope>.it.on")?.dataset.id];
 const f=document.activeElement,fi=f&&body.contains(f)&&(f.tagName==="INPUT"||f.tagName==="TEXTAREA")?[f.dataset.id,f.selectionStart,f.selectionEnd]:null;
-body.innerHTML=html(tree,spec.icons);root.gliskApplyPans?.();views();ipViews();
+const atNow=atKeys(tree);body.innerHTML=html(tree,spec.icons);root.gliskApplyPans?.();views();ipViews();
 if(fi){const n=[...body.querySelectorAll("input,textarea")].find((e)=>e.dataset.id===fi[0]);if(n){n.focus();n.setSelectionRange(fi[1],fi[2])}}
 for(const l of body.querySelectorAll(".ls")){const k=kept[l.dataset.id];if(k)l.scrollTop=k[0];if(l.dataset.follow!==undefined&&(!k||k[2]))l.scrollTop=l.scrollHeight;
-if(l.dataset.at!=null&&(!k||k[1]!==l.dataset.at)){if(+l.dataset.at<0)l.scrollTop=l.scrollHeight;else{const row=l.children[+l.dataset.at];if(row)row.scrollIntoView({block:"start"})}}}ends();watchFollow();if(!tmFiring)timersSoon();whensNow()};
+const atMoved=l.dataset.at!=null&&(!k||k[1]!==l.dataset.at||(atWas[l.dataset.id]!==undefined&&atWas[l.dataset.id]!==atNow[l.dataset.id]));if(atMoved){if(k&&l.dataset.scroll!=null)root.gliskPanHome?.(l.dataset.id);if(+l.dataset.at<0)l.scrollTop=l.scrollHeight;else{const row=l.children[+l.dataset.at];if(row)row.scrollIntoView({block:"start"})}}
+const sel=l.querySelector(":scope>.it.on");if(sel&&!atMoved&&(!k||k[3]!==sel.dataset.id))reveal(l,sel)}atWas=atNow;ends();watchFollow();if(!tmFiring)timersSoon();whensNow()};
 // `when COND CLICK`: one that holds now and did not the bind before has its click done
 const whHeld=new Set();const whensNow=()=>{const now=[...body.querySelectorAll("i[data-when]")].map((e)=>e.dataset.when);const fresh=now.filter((w)=>!whHeld.has(w));
 whHeld.clear();now.forEach((w)=>whHeld.add(w));if(fresh.length)setTimeout(()=>{for(const w of fresh){const el=[...body.querySelectorAll("i[data-when]")].find((e)=>e.dataset.when===w);if(el)el.click()}},0)};
@@ -838,6 +846,8 @@ let drag=null;const to=(ev)=>{const r=drag.t.getBoundingClientRect(),m=most(drag
 root.addEventListener("mousedown",(ev)=>{const t=ev.target.closest(".trk");if(!t||!root.contains(t))return;const b=t.closest(".sbar"),l=b.previousElementSibling;drag={t,l};ev.preventDefault();to(ev)});
 window.addEventListener("mousemove",(ev)=>{if(drag)to(ev)});window.addEventListener("mouseup",()=>{drag=null});
 root.gliskApplyPans=apply;apply();
+// a list whose `at` moved: back at its first column (a diff's next file)
+root.gliskPanHome=(id)=>{delete pans[id];apply()};
 const move=(l,d)=>{pans[l.dataset.id]=Math.max(0,Math.min(most(l),(pans[l.dataset.id]||0)+d));apply()};
 root.addEventListener("wheel",(ev)=>{const l=ev.target.closest(".ls[data-scroll]");if(!l||!root.contains(l))return;
 const dx=ev.shiftKey&&!ev.deltaX?ev.deltaY:Math.abs(ev.deltaX)>Math.abs(ev.deltaY)?ev.deltaX:0;if(!dx)return;ev.preventDefault();move(l,dx/ch(l))},{passive:false});

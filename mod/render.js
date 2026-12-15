@@ -460,14 +460,7 @@ function panOf(list, opts) {
   // (kept as given and held to the most it can move when read: the room is not measured yet)
   // (X noted per list: lists sharing a pan with different Xs do not move it back and forth)
   const froms = (formOf(opts).panFroms ??= new Map()), fk = `${opts.pans ? "pan" : ""}|${list.id}`;
-  if (list.scrollFrom !== undefined && hasPan(list, opts) && froms.has(fk) && froms.get(fk) !== list.scrollFrom) {
-    if (opts.pans) opts.pans.delete("pan");
-    else {
-      const k = panKey(list, opts);
-      if (k) pans.delete(k);
-      formOf(opts).pansById.delete(list.id);
-    }
-  }
+  if (list.scrollFrom !== undefined && hasPan(list, opts) && froms.has(fk) && froms.get(fk) !== list.scrollFrom) forgetPan(list, opts);
   if (list.scrollFrom !== undefined) froms.set(fk, list.scrollFrom);
   if (list.scrollFrom !== undefined && !hasPan(list, opts)) {
     const v = Math.max(0, list.scrollFrom), k = panKey(list, opts);
@@ -478,6 +471,13 @@ function panOf(list, opts) {
   if (opts.pans) return Math.min(opts.pans.get("pan") ?? 0, panMost(list, opts));
   const k = panKey(list, opts);
   return Math.min((k ? pans.get(k) : formOf(opts).pansById.get(list.id)) ?? 0, panMost(list, opts));
+}
+// The pan forgotten: read again, it starts at the list's `from` (else 0).
+function forgetPan(list, opts) {
+  if (opts.pans) return opts.pans.delete("pan");
+  const k = panKey(list, opts);
+  if (k) pans.delete(k);
+  formOf(opts).pansById.delete(list.id);
 }
 function hasPan(list, opts) {
   if (opts.pans) return opts.pans.has("pan");
@@ -2919,6 +2919,9 @@ function reveal(list, i, opts, cx = null) {
 // action gave data or filled a part (another commit's diff), every `at` is applied anew, so the
 // new rows start where `at` says even if it did not change. A periodic refresh is not that.
 const atShown = new WeakMap();
+// what a list's `at` names: the row's place, and its item where the binder keys items (a diff's
+// next file, its rows a new slice, puts another row at the same place: it scrolls as a change)
+const atMark = (n) => (n.at >= 0 && n.itemKey ? `${n.at}\u0000${n.itemKey(Math.trunc(n.at))}` : n.at);
 // the selected row each list's view was last brought to
 const selShown = new WeakMap();
 const selAt = new WeakMap(); // a list's handle -> the place of the selected row it last showed
@@ -3182,7 +3185,7 @@ export function syncLists(tree, opts, { again = false, later } = {}) {
     if (n.k === "list") {
       const h = opts.listHandle?.(n.id);
       const i = h ? selectedRow(n) : -1;
-      const atMoves = n.at != null && (again || atShown.get(h) !== n.at);
+      const atMoves = n.at != null && (again || atShown.get(h) !== atMark(n));
       // (by the row's key: rows opened above it move its place, not the selection)
       const key = i < 0 ? null : n.itemKey ? n.itemKey(i) : rowKey(n, i);
       // (and its place: an item that reads a pan state, a gantt's label position, is new on each
@@ -3202,10 +3205,21 @@ export function syncLists(tree, opts, { again = false, later } = {}) {
     if (n.k === "list" && n.at != null) {
       const h = opts.listHandle?.(n.id);
       // (a followed list starts at its end: its `at` is used once it changes, "New messages")
-      if (h && n.follow && !atShown.has(h)) atShown.set(h, n.at);
-      if (h && (again || atShown.get(h) !== n.at)) {
-        atShown.set(h, n.at);
+      if (h && n.follow && !atShown.has(h)) atShown.set(h, atMark(n));
+      if (h && (again || atShown.get(h) !== atMark(n))) {
+        const shown = atShown.has(h);
+        atShown.set(h, atMark(n));
         toTop(n, h, n.at, later);
+        // and pans back to its start (`scroll … from X`, else 0): a diff's next file shows its
+        // first column, not the one the last file was panned to (not a list shown now for the
+        // first time: side by side turned on keeps the pan the lists share)
+        if (n.scroll && shown) {
+          forgetPan(n, opts);
+          if (n.panState && later) {
+            const at = Math.round(panOf(n, opts));
+            if (at !== n.panState.value) later((cx) => cx && opts.onSet?.(n.panState.state, at, cx));
+          }
+        }
       }
     }
     (n.kids ?? []).forEach(walk);

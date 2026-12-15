@@ -255,7 +255,8 @@ Do it this way in every host, so a widget behaves alike everywhere:
    (`]`, `G`; never `shift-g`). The layout refuses any other form when it is read. `escape` and
    `ctrl-f` are the host's: full screen off and on.
 2. **Handles.** One `VirtualListScrollHandle` per list id, made outside render, passed as
-   `opts.listHandle`. `at`: the row goes exactly to the top when it changes. `scroll_to_item(i,
+   `opts.listHandle`. `at`: the row goes exactly to the top when it changes, and a list with
+   `scroll` pans back to its `scrollFrom` (else 0). `scroll_to_item(i,
    "top")` moves a row to the nearer edge, so it is exact only for a row above the view: a row
    below is first brought just past the top (`scroll_to_item` of the first row that ends below the
    view's bottom-to-be), then on the next frame `scroll_to_item(i, "top")`; a list not laid out yet
@@ -332,8 +333,9 @@ with `expand` then `glisk-expand` with `detail = {id}`. A list's rows (`.it`) ar
 buttons; a list scrolls (`max-height`), its rows drawn lazily by the browser
 (`content-visibility`). Declared keys are hidden `[data-key]` elements: once the widget has the focus
 (it is focusable), a key press clicks the element of that name. A page made with `--full` stays
-full screen when it binds again; lists keep their scroll position, and one whose `at` changed
-brings that row into view at the top.
+full screen when it binds again; lists keep their scroll position, one whose `at` changed
+brings that row into view at the top (its sideways pan back at 0), and one whose selected row
+changed while out of view scrolls to it (centred).
 
 `--page` wraps the fragment in a whole page that does the second, ready to open.
 
