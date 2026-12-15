@@ -148,7 +148,7 @@ function nodeHtml(n, icons) {
       // a list that takes drops keeps its height, empty too
       const h = n.h != null ? ` style="${n.drop ? "height" : "max-height"}:${px(n.h)}px"` : "";
       const at = n.at != null ? ` data-at="${Math.trunc(n.at)}"` : "";
-      const scroll = (n.scroll != null ? ` data-scroll="${px(n.scroll)}"` : "") + (n.follow ? ' data-follow=""' : "") + (n.end ? ` data-end="${esc(n.end.state)}"` : "");
+      const scroll = (n.scroll != null ? ` data-scroll="${px(n.scroll)}"` : "") + (n.follow ? ' data-follow=""' : "") + (n.end ? ` data-end="${esc(n.end.state)}"` : "") + ["first", "last"].filter((f) => n.seen?.[f]).map((f) => ` data-${f}="${esc(n.seen[f].state)}"`).join("");
       let rows = "";
       const count = n.lazy ? n.count : (n.kids ?? []).length;
       for (let i = 0; i < count; i++) {

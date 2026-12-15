@@ -24,7 +24,7 @@ In a hook, `ev` is what happened: `on_click` (`ev.url` on an `md` text: the link
 `on_input` and `on_enter` (`ev.value`: the text in the box), `on_hover` (`ev.over`), `on_point`
 (`ev.x`, `ev.y`, `ev.over`), `on_seek` (`ev.at`), `on_drop` (`ev.item`, `ev.index`), `on_draw`
 (`ev.points`), `on_view` (`ev.zoom`; `ev` itself is the part in view) and `on_scroll`
-(`ev.at_end`, `ev.pan`); `on_move` has none. A `key`, an `at` and a `when` take the pipeline
+(`ev.at_end`, `ev.pan`, `ev.first`, `ev.last`); `on_move` has none. A `key`, an `at` and a `when` take the pipeline
 itself, without a hook: `key "x" "done" set done[sel.id] = true`.
 
 ```
@@ -129,7 +129,9 @@ list x, i in <list> [as NAME] [selected=<bool>] [height=N] [scroll-to=<number>] 
                           a chat's "new messages" control is `state jump = -1`, `list … follow
                           scroll-to=jump` with `on_scroll: set atend = ev.at_end`, and
                           `button "New messages ↓" on_click: set jump = jump - 1` under `if not
-                          atend`; `on_move`: what Up/Down do on the row they reach
+                          atend`; `on_scroll: set a = ev.first, b = ev.last`: number states the
+                          host keeps to the first and the last row in view (a diff's file tree
+                          marks the file at the top of its changes); `on_move`: what Up/Down do on the row they reach
                           (default: the row's click), so moving can differ from opening; a
                           `button` in a row is its own click (✓, ✕, an expand arrow), apart
                           from the row's (a toggle is not allowed there: use a map state);
