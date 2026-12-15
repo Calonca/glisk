@@ -363,6 +363,7 @@ fn uses_state(elems: &[Elem], name: &str) -> bool {
         } || e.props.hover.iter().any(|h| h.0 == name)
             || e.props.link.set.iter().any(|s| s.state == name)
             || e.props.end.as_ref().is_some_and(|h| h.0 == name)
+            || e.props.seen.iter().any(|h| h.1 == name)
             || e.props.zoom.as_ref().is_some_and(|h| h.0 == name)
             || e.props.scroll_pan.as_ref().is_some_and(|h| h.0 == name)
             || e.props.view.as_ref().is_some_and(|h| h.0 == name);
@@ -544,6 +545,14 @@ impl Checker<'_> {
             match self.states.get(s).copied() {
                 Some((K::Num, _)) => {}
                 Some((k, sat)) => self.err(*at, format!("`zoom=` keeps a number state; `{s}` is {} (declared at {sat}): `state {s} = 0`", k.word())),
+                None => self.no_state(s, *at),
+            }
+        }
+        // `ev.first`, `ev.last`: number states the host sets to the rows in view
+        for (f, s, at) in &p.seen {
+            match self.states.get(s).copied() {
+                Some((K::Num, _)) => {}
+                Some((k, sat)) => self.err(*at, format!("`ev.{f}` sets a number state (a row's place); `{s}` is {} (declared at {sat}): `state {s} = 0`", k.word())),
                 None => self.no_state(s, *at),
             }
         }

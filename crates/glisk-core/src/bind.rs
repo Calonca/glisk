@@ -165,6 +165,8 @@ pub struct Node {
     pub scroll_pan: Option<(String, f64)>,
     /// A list kept at its end as rows arrive, unless scrolled up.
     pub follow: bool,
+    /// `ev.first`, `ev.last`: the states the host keeps to the rows in view, and their values now.
+    pub seen: Vec<(String, String, f64)>,
     /// A list's one-line row height, kept when its rows were split to the host's width.
     pub rowh: Option<f64>,
     /// `hover`: the state set while the pointer is over it, and its value (a list's row: with
@@ -392,6 +394,10 @@ impl Node {
                 if self.follow {
                     m.insert("follow".into(), Value::Bool(true));
                 }
+                if !self.seen.is_empty() {
+                    let each = self.seen.iter().map(|(f, s, v)| (f.as_str(), Value::obj(vec![("state", Value::s(s)), ("value", Value::Num(*v))])));
+                    m.insert("seen".into(), Value::obj(each.collect()));
+                }
                 if !self.behind.is_empty() {
                     m.insert("behind".into(), Value::List(self.behind.iter().map(|b| b.to_value()).collect()));
                 }
@@ -595,7 +601,7 @@ pub fn bind(c: &Checked, data: &Value, states: &BTreeMap<String, Value>, env: En
     let mut root = if kids.len() == 1 {
         kids.pop().unwrap()
     } else {
-        Node { varies: false, id: "root".into(), shown: Shown::Column { gap: 4.0 }, words: Words::default(), width: None, height: None, kids, from: None, keys: Vec::new(), timers: Vec::new(), whens: Vec::new(), nav: Vec::new(), at: None, rowh: None, is_root: false, sized: false, runs: None, scroll: None, scroll_from: None, scroll_pan: None, follow: false, auto_max: false, hover: None, point: Vec::new(), drag: None, drops: false, src: (0, 0), css: BTreeMap::new(), end: None, lines: None, pw: None, behind: Vec::new(), click: None }
+        Node { varies: false, id: "root".into(), shown: Shown::Column { gap: 4.0 }, words: Words::default(), width: None, height: None, kids, from: None, keys: Vec::new(), timers: Vec::new(), whens: Vec::new(), nav: Vec::new(), at: None, rowh: None, is_root: false, sized: false, runs: None, scroll: None, scroll_from: None, scroll_pan: None, follow: false, seen: Vec::new(), auto_max: false, hover: None, point: Vec::new(), drag: None, drops: false, src: (0, 0), css: BTreeMap::new(), end: None, lines: None, pw: None, behind: Vec::new(), click: None }
     };
     root.is_root = true;
     // a list without `height` takes the room left wherever the host gives a height (full screen,
@@ -849,7 +855,7 @@ impl Binder<'_> {
                         keys: Vec::new(), timers: Vec::new(), whens: Vec::new(),
                         nav: Vec::new(),
                         at: None,
-                        rowh: None, is_root: false, sized: false, runs: None, scroll: None, scroll_from: None, scroll_pan: None, follow: false,
+                        rowh: None, is_root: false, sized: false, runs: None, scroll: None, scroll_from: None, scroll_pan: None, follow: false, seen: Vec::new(),
                         auto_max: false,
                         hover: self.hover(&e.props),
                         point: Vec::new(),
@@ -881,7 +887,7 @@ impl Binder<'_> {
                         if ns.iter().any(|n| own.contains(n)) { None } else { Some(truthy(&self.eval(c))) }
                     }, true)
                 };
-                out.push(Node { varies, id: self.id("list", e), shown: Shown::List, words: Words::default(), width: None, height: self.num(&e.props.height), kids: rows, from: None, keys: Vec::new(), timers: Vec::new(), whens: Vec::new(), nav: Vec::new(), at: self.num(&e.props.at), rowh: None, is_root: false, sized: false, runs: None, scroll: self.num(&e.props.scroll).filter(|x| *x > 0.0), scroll_from: self.num(&e.props.scroll_from), scroll_pan: e.props.scroll_pan.as_ref().map(|(s, _)| (s.clone(), self.states.get(s).map_or(0.0, as_num))), follow: e.props.follow, auto_max: false, hover: None, point: Vec::new(), drag: None, drops: !drop.is_empty(), src: (e.at.line, e.at.col), css: BTreeMap::new(), end: None, lines: None, pw: None, behind: Vec::new(), click: None });
+                out.push(Node { varies, id: self.id("list", e), shown: Shown::List, words: Words::default(), width: None, height: self.num(&e.props.height), kids: rows, from: None, keys: Vec::new(), timers: Vec::new(), whens: Vec::new(), nav: Vec::new(), at: self.num(&e.props.at), rowh: None, is_root: false, sized: false, runs: None, scroll: self.num(&e.props.scroll).filter(|x| *x > 0.0), scroll_from: self.num(&e.props.scroll_from), scroll_pan: e.props.scroll_pan.as_ref().map(|(s, _)| (s.clone(), self.states.get(s).map_or(0.0, as_num))), follow: e.props.follow, seen: e.props.seen.iter().map(|(f, s, _)| (f.clone(), s.clone(), self.states.get(s).map_or(0.0, as_num))).collect(), auto_max: false, hover: None, point: Vec::new(), drag: None, drops: !drop.is_empty(), src: (e.at.line, e.at.col), css: BTreeMap::new(), end: None, lines: None, pw: None, behind: Vec::new(), click: None });
                 let mut behind = Vec::new();
                 for b in &e.props.behind {
                     self.elem(b, &mut behind);
@@ -1013,7 +1019,7 @@ impl Binder<'_> {
             keys: Vec::new(), timers: Vec::new(), whens: Vec::new(),
             nav: Vec::new(),
             at: None,
-            rowh: None, is_root: false, sized: false, runs, scroll: None, scroll_from: None, scroll_pan: None, follow: false,
+            rowh: None, is_root: false, sized: false, runs, scroll: None, scroll_from: None, scroll_pan: None, follow: false, seen: Vec::new(),
             auto_max,
             hover: self.hover(&e.props),
             point: if follows(&e.props) { e.props.hover.iter().map(|h| h.0.clone()).collect() } else { Vec::new() },

@@ -3105,8 +3105,9 @@ function follow(n, h, later) {
   later?.(() => { if (moved === userMoves) toEnd(h); });
 }
 
-// The lists with `end s` whose "at its end" differs from their state: [{state, value}] to set
-// (the host sets them after drawing and after a scroll).
+// The lists with `end s` whose "at its end" differs from their state, and those with `ev.first`
+// / `ev.last` whose rows in view differ from theirs: [{state, value}] to set (the host sets them
+// after drawing and after a scroll).
 export function listEnds(tree, opts) {
   const out = [];
   const walk = (n) => {
@@ -3116,6 +3117,22 @@ export function listEnds(tree, opts) {
         const y = h.offset?.().y ?? 0, view = h.viewport_size?.().height ?? 0, all = h.content_size?.().height ?? 0;
         const at = all <= view + 2 || y + view >= all - 2;
         if (at !== n.end.on) out.push({ state: n.end.state, value: at });
+      }
+    }
+    if (n.k === "list" && n.seen) {
+      const h = opts.listHandle?.(n.id), rows = count(n);
+      const view = h?.viewport_size?.().height ?? 0;
+      if (h && rows > 0 && view > 0) {
+        // (a row counts once more than a pixel of it shows)
+        const t = rowTops(n), y = h.offset?.().y ?? 0;
+        let first = 0;
+        while (first < rows - 1 && t[first + 1] <= y + 1) first++;
+        let last = first;
+        while (last < rows - 1 && t[last + 1] < y + view - 1) last++;
+        for (const [f, v] of [["first", first], ["last", last]]) {
+          const s = n.seen[f];
+          if (s && s.value !== v) out.push({ state: s.state, value: v });
+        }
       }
     }
     (n.kids ?? []).forEach(walk);

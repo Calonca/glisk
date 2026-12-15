@@ -9,13 +9,22 @@ state all_files = false
 state side = false
 state wrapped = false
 state files_open = false
+state first = 0
+state last = 0
+-- the file the tree marks: the stop's; in all files, once the changes were scrolled off the
+-- stop's row, the file at their top (`first`, `last`: the rows in view, kept by the host)
+let rows_now = $diff.split if side else $diff.rows
+let stop_row = 0 if len($diff.stops) == 0 else ($diff.stops[stop].split_row if side else $diff.stops[stop].row)
+let marked = 0 if len($diff.stops) == 0 else ($diff.stops[stop].file if not all_files or (stop_row >= first and stop_row <= last) or len(rows_now) == 0 else rows_now[min(first, len(rows_now) - 1)].file)
+-- where the keys go from: the stop, or the marked file's first stop when that is another file
+let here = stop if len($diff.stops) == 0 or marked == $diff.stops[stop].file else $diff.files[marked].stop
 column fill gap=8
   if len($diff.files) > 1
-    key "tab" "next file" set stop = $diff.stops[stop].next_file
-    key "shift-tab" set stop = $diff.stops[stop].prev_file
+    key "tab" "next file" set stop = $diff.stops[here].next_file
+    key "shift-tab" set stop = $diff.stops[here].prev_file
   if len($diff.stops) - len($diff.files) > 1
-    key "]" "next hunk" set stop = $diff.stops[stop].next_hunk
-    key "[" set stop = $diff.stops[stop].prev_hunk
+    key "]" "next hunk" set stop = $diff.stops[here].next_hunk
+    key "[" set stop = $diff.stops[here].prev_hunk
   key "a" "all files" set all_files = not all_files
   key "s" "side by side" set side = not side
   key "w" "wrap" set wrapped = not wrapped
@@ -32,7 +41,7 @@ column fill gap=8
   if len($diff.stops) == 0
     text "No changes to show." muted
   if len($diff.stops) > 0 and width > 0 and width < 600 and files_open
-    list n in $diff.tree height=160 selected=(n.kind == "file" and n.file == $diff.stops[stop].file) on_click: set stop = $diff.files[n.file].stop, files_open = false
+    list n in $diff.tree height=160 selected=(n.kind == "file" and n.file == marked) on_click: set stop = $diff.files[n.file].stop, files_open = false
       row gap=6
         text "" width=(n.depth * 14)
         text n.status good if n.status == "A" bad if n.status == "D" accent if n.status == "R" warn if n.status == "M" width=14
@@ -43,7 +52,7 @@ column fill gap=8
     row fill gap=12
       if not (width > 0 and width < 600)
         column gap=0 width=250
-          list n in $diff.tree selected=(n.kind == "file" and n.file == $diff.stops[stop].file) on_click: set stop = $diff.files[n.file].stop
+          list n in $diff.tree selected=(n.kind == "file" and n.file == marked) on_click: set stop = $diff.files[n.file].stop
             row gap=6
               text "" width=(n.depth * 14)
               text n.status good if n.status == "A" bad if n.status == "D" accent if n.status == "R" warn if n.status == "M" width=14
@@ -63,7 +72,7 @@ column fill gap=8
             text "−{$diff.files[$diff.stops[stop].file].removed}" bad small
             text "+{$diff.files[$diff.stops[stop].file].added}" good small
         if not side
-          list r, i in slice($diff.rows, 0 if all_files else $diff.files[$diff.stops[stop].file].row + 1, len($diff.rows) if all_files else $diff.files[$diff.stops[stop].file].end) scroll-to=max(0, $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
+          list r, i in slice($diff.rows, 0 if all_files else $diff.files[$diff.stops[stop].file].row + 1, len($diff.rows) if all_files else $diff.files[$diff.stops[stop].file].end) scroll-to=max(0, $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest) on_scroll: set first = ev.first, last = ev.last
             if r.kind == "file"
               row tint gap=8
                 text $diff.files[r.file].status mono strong good if $diff.files[r.file].status == "A" bad if $diff.files[r.file].status == "D" accent if $diff.files[r.file].status == "R" warn if $diff.files[r.file].status == "M"
@@ -85,7 +94,7 @@ column fill gap=8
                     text "+" if r.kind == "add" else "−" if r.kind == "del" else "" mono good if r.kind == "add" bad if r.kind == "del" width=8
                     text r.text mono clip fill muted if r.kind == "note" sync-scroll code=("" if r.kind == "note" else $diff.files[r.file].path) white-space=("normal" if wrapped else "nowrap")
         if side
-          list r, i in slice($diff.split, 0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1, len($diff.split) if all_files else $diff.files[$diff.stops[stop].file].split_end) scroll-to=max(0, $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest)
+          list r, i in slice($diff.split, 0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1, len($diff.split) if all_files else $diff.files[$diff.stops[stop].file].split_end) scroll-to=max(0, $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)) scroll-width=(0 if wrapped else $diff.longest if all_files else $diff.files[$diff.stops[stop].file].longest) on_scroll: set first = ev.first, last = ev.last
             if r.kind == "file"
               row tint gap=8
                 text $diff.files[r.file].status mono strong good if $diff.files[r.file].status == "A" bad if $diff.files[r.file].status == "D" accent if $diff.files[r.file].status == "R" warn if $diff.files[r.file].status == "M"

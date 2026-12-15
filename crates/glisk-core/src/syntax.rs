@@ -996,6 +996,9 @@ pub struct Props {
     /// `end atend`: a list's true/false state the host keeps set to whether it is scrolled to
     /// its end (a "new messages" control).
     pub end: Option<(String, Span)>,
+    /// `on_scroll: set a = ev.first, b = ev.last`: a list's number states the host keeps set to
+    /// the first and the last row in view (`("first" | "last", state, where)`).
+    pub seen: Vec<(String, String, Span)>,
     /// A rect's corner radius.
     pub round: Option<Expr>,
     /// The style words written, each with an optional condition (`good if $a < $b`), until
@@ -2881,7 +2884,7 @@ pub const EVENTS: [(&str, &str); 11] = [
     ("on_drop", "list with `drag=` (`ev.item`, `ev.index`)"),
     ("on_draw", "canvas (`ev.points`)"),
     ("on_view", "canvas and image (`ev.zoom`; `ev` itself: `{x, y, w, h}`)"),
-    ("on_scroll", "list (`ev.at_end`, `ev.pan`)"),
+    ("on_scroll", "list (`ev.at_end`, `ev.pan`, `ev.first`, `ev.last`)"),
 ];
 
 /// `on_<event>: <pipeline>`.
@@ -3207,7 +3210,7 @@ fn lower_hooks(kind: &mut Kind, p: &mut Props, head: &str, at: Span) -> Result<(
                 }
             }
             ("on_scroll", Kind::List { .. }) => {
-                only(&h, "`set s = ev.at_end` (whether it is at its end) and `set p = ev.pan` (p its `pan=`)")?;
+                only(&h, "`set s = ev.at_end` (whether it is at its end), `set p = ev.pan` (p its `pan=`) and `set a = ev.first`, `set b = ev.last` (the rows in view)")?;
                 for s in &h.click.set {
                     if is_ev(&s.value, Some("at_end")) && s.key.is_none() && p.end.is_none() {
                         p.end = Some((s.state.clone(), s.state_at));
@@ -3216,7 +3219,13 @@ fn lower_hooks(kind: &mut Kind, p: &mut Props, head: &str, at: Span) -> Result<(
                     if is_ev(&s.value, Some("pan")) && s.key.is_none() && p.scroll_pan.as_ref().is_some_and(|x| x.0 == s.state) {
                         continue;
                     }
-                    return Err(Diag::new(s.state_at, "`on_scroll` keeps states to the scroll: `set s = ev.at_end`, or `set p = ev.pan` with the list's `pan=p`"));
+                    if let Some(f) = ["first", "last"].into_iter().find(|f| is_ev(&s.value, Some(f))) {
+                        if s.key.is_none() && !p.seen.iter().any(|x| x.0 == f) {
+                            p.seen.push((f.to_string(), s.state.clone(), s.state_at));
+                            continue;
+                        }
+                    }
+                    return Err(Diag::new(s.state_at, "`on_scroll` keeps states to the scroll: `set s = ev.at_end`, `set p = ev.pan` with the list's `pan=p`, or `set a = ev.first` and `set b = ev.last` (the first and last row in view)"));
                 }
             }
             _ => return Err(wrong()),

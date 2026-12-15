@@ -1352,3 +1352,23 @@ fn fns_read_only_their_parameters() {
         assert!(first_error(bad).starts_with(want), "{bad:?}: {}", first_error(bad));
     }
 }
+
+#[test]
+fn a_list_keeps_states_to_its_rows_in_view() {
+    // `on_scroll: set a = ev.first, b = ev.last`: number states the host keeps to the first and
+    // the last row in view (a diff's file tree marks the file at the top of all its files)
+    let src = "state a = 0\nstate b = 0\nlist x in $xs on_scroll: set a = ev.first, b = ev.last\n  text x\n";
+    let ir = glisk::ir::widget(&compile(src).unwrap()).to_json();
+    assert!(ir.contains(r#""seen":{"first":"a","last":"b"}"#), "{ir}");
+    let data = json(r#"{"xs":["p","q","r"]}"#).unwrap();
+    let tree = prepare(src, &data, &json(r#"{"a":1}"#).unwrap()).unwrap().tree.to_value().to_json();
+    assert!(tree.contains(r#""seen":{"first":{"state":"a","value":1},"last":{"state":"b","value":0}}"#), "{tree}");
+    for (bad, why) in [
+        ("state a = \"\"\nlist x in $xs on_scroll: set a = ev.first\n  text x\n", "`ev.first` sets a number state"),
+        ("list x in $xs on_scroll: set q = ev.last\n  text x\n", "no state `q`"),
+        ("state a = 0\nstate b = 0\nlist x in $xs on_scroll: set a = ev.first, b = ev.first\n  text x\n", "`on_scroll` keeps states to the scroll"),
+    ] {
+        let e = compile(bad).err().unwrap_or_else(|| panic!("{bad} compiled"));
+        assert!(format!("{e:?}").contains(why), "{bad}: {e:?}");
+    }
+}

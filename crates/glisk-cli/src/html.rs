@@ -501,7 +501,12 @@ fn node_html(n: &Node, o: &mut String) {
             // a negative `at`: the last row (the value itself, so each new one scrolls again)
             let at = n.at.map_or(String::new(), |a| format!(" data-at=\"{}\"", a.trunc() as i64));
             let scroll = n.scroll.map_or(String::new(), |x| format!(" data-scroll=\"{}\"", px(x)));
-            let follow = format!("{}{}", if n.follow { " data-follow=\"\"" } else { "" }, n.end.as_ref().map_or(String::new(), |(s, _)| format!(" data-end=\"{}\"", esc(s))));
+            let mut follow = format!("{}{}", if n.follow { " data-follow=\"\"" } else { "" }, n.end.as_ref().map_or(String::new(), |(s, _)| format!(" data-end=\"{}\"", esc(s))));
+            for f in ["first", "last"] {
+                if let Some((_, s, _)) = n.seen.iter().find(|x| x.0 == f) {
+                    let _ = write!(follow, " data-{f}=\"{}\"", esc(s));
+                }
+            }
             let drop = if n.drops { " data-drop=\"\"" } else { "" };
             let _ = write!(o, "<div class=\"ls{cls}\" data-id=\"{id}\"{h}{at}{scroll}{follow}{drop}>");
             for (i, k) in n.kids.iter().enumerate() {
@@ -696,8 +701,12 @@ if(due){tmSeen.set(tmKey(due),"done");due.click()}timersSoon()},Math.max(1,Math.
 const fH=new Map();const fRO=new ResizeObserver((es)=>{for(const e of es){const l=e.target,was=fH.get(l.dataset.id)??l.clientHeight;
 if(l.scrollTop+was>=l.scrollHeight-2)l.scrollTop=l.scrollHeight;fH.set(l.dataset.id,l.clientHeight)}});
 const watchFollow=()=>{fRO.disconnect();for(const l of body.querySelectorAll(".ls[data-follow]"))fRO.observe(l)};watchFollow();
-const ends=()=>{let changed=false;for(const l of body.querySelectorAll(".ls[data-end]")){const at=l.scrollTop+l.clientHeight>=l.scrollHeight-2;if(spec.state[l.dataset.end]!==at){spec.state[l.dataset.end]=at;changed=true}}if(changed)again()};
-root.addEventListener("scroll",(ev)=>{if(ev.target.matches?.(".ls[data-end]"))ends()},true);
+// `ev.first`, `ev.last`: the first and the last row in view (a row counts once more than a pixel of it shows)
+const seen=(l)=>{const v=l.getBoundingClientRect(),rows=[...l.children].filter((r)=>r.tagName!=="I");let first=-1,last=-1;
+rows.forEach((r,i)=>{const b=r.getBoundingClientRect();if(b.bottom>v.top+1&&b.top<v.bottom-1){if(first<0)first=i;last=i}});return first<0?null:{first,last}};
+const ends=()=>{let changed=false;for(const l of body.querySelectorAll(".ls[data-end]")){const at=l.scrollTop+l.clientHeight>=l.scrollHeight-2;if(spec.state[l.dataset.end]!==at){spec.state[l.dataset.end]=at;changed=true}}
+for(const l of body.querySelectorAll(".ls[data-first],.ls[data-last]")){const s=seen(l);if(!s)continue;for(const f of ["first","last"]){const st=l.dataset[f];if(st!==undefined&&spec.state[st]!==s[f]){spec.state[st]=s[f];changed=true}}}if(changed)again()};
+root.addEventListener("scroll",(ev)=>{if(ev.target.matches?.(".ls[data-end],.ls[data-first],.ls[data-last]"))ends()},true);
 const zSeq=new Map();
 const sets=(el)=>{if(el.dataset.set)for(const s of JSON.parse(el.dataset.set)){spec.state[s.state]=s.value;zSeq.set(s.state,(zSeq.get(s.state)||0)+1)}else if(el.dataset.v!==undefined){spec.state[el.dataset.s]=JSON.parse(el.dataset.v);zSeq.set(el.dataset.s,(zSeq.get(el.dataset.s)||0)+1)}};
 let shapeT=null;

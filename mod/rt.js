@@ -2988,6 +2988,8 @@ function listNode(e, sc) {
   if (p.follow) list.follow = true;
   // `end s`: the host keeps the state set to whether the list is at its end (its value now)
   if (p.end) list.end = { state: p.end, on: truthy(sc.states[p.end]) };
+  // `ev.first`, `ev.last`: the host keeps the states set to the rows in view (their values now)
+  if (p.seen) list.seen = Object.fromEntries(Object.entries(p.seen).map(([f, s]) => [f, { state: s, value: asNum(sc.states[s] ?? 0) }]));
   applyCss(list, p, sc);
   // canvases behind the rows (`rows`: `y` counts rows), bound outside them
   if (e.behind?.length) {
@@ -4365,6 +4367,7 @@ export function listOf(s) {
   }
   if (s.follow) list.follow = true;
   if (s.end) list.end = s.end;
+  if (s.seen) list.seen = s.seen;
   if (s.css) s.css(list);
   if (s.behind) {
     list.behind = s.behind;

@@ -18,6 +18,8 @@
 //!          center arrow); the bound node has each that holds (but md) as `name: true`. Style
 //!          words (strong, muted, fill, …) are written out as "css" by the parser.
 //!        "end": state  (a list: the host keeps the true/false state set to "scrolled to its end")
+//!        "seen": {"first": state, "last": state}  (a list: the host keeps the number states set
+//!          to the first and the last row in view)
 //!        "css": [[property, EXPR]...]  CSS attributes, a class's folded in; literals written the
 //!          binders' way: px as numbers, "50%", keywords and theme colours ("good 12%") as text
 //! CLICK: {"set": [[state, EXPR, KEY?]...] (with KEY: that key of a map state), "send": EXPR?, "run": [action, [EXPR...]]?, "expand": true?, "if": EXPR? (the click is there only while it holds)}
@@ -217,6 +219,9 @@ fn elem(e: &Elem) -> Value {
     }
     if let Some((s, _)) = &p.end {
         props.push(("end", Value::s(s)));
+    }
+    if !p.seen.is_empty() {
+        props.push(("seen", Value::obj(p.seen.iter().map(|(f, s, _)| (f.as_str(), Value::s(s))).collect())));
     }
     if let Some((s, _)) = &p.zoom {
         props.push(("zoom", Value::s(s)));

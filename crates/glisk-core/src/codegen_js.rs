@@ -1192,6 +1192,10 @@ impl Gen {
         if let Some((s, _)) = &p.end {
             set("end", format!("{{ state: {q}, on: truthy(S[{q}]) }}", q = js_str(s)));
         }
+        if !p.seen.is_empty() {
+            let each: Vec<String> = p.seen.iter().map(|(f, s, _)| format!("{f}: {{ state: {q}, value: asNum(S[{q}] ?? 0) }}", q = js_str(s))).collect();
+            set("seen", format!("{{ {} }}", each.join(", ")));
+        }
         let lid = self.id_expr("list", e);
         let dropped = if drop.is_empty() { "null".into() } else {
             let d = self.id("d");
