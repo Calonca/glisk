@@ -10,6 +10,7 @@ const src = readFileSync(new URL("./mod/render.js", import.meta.url), "utf8")
   .replace(/^import .* from "gpui-kit";$/m, "const div = () => {}, image = div, svg = div, PathBuilder = class {}, View = class {};")
   .replace(/^import .* from "gpui-base";$/m, "const v_flex = () => {}, h_flex = v_flex, Scrollbar = {}, v_virtual_list = v_flex, InputState = class {}, Input = v_flex, TextareaState = class {}, Textarea = v_flex, Popup = v_flex;")
   .replace(/^import .* from "herdr";$/m, "const theme = () => ({}), settings = () => ({});")
+  .replace(/^(import|export) .* from "\.\/diff_view\.js";$/gm, (_, k) => (k === "import" ? "const findDiff = () => null;" : ""))
   .replace(/from "\.\/rt\.js"/, `from ${JSON.stringify(new URL("./mod/rt.js", import.meta.url).href)}`);
 writeFileSync(join(dir, "render.mjs"), src);
 const { handleKey } = await import(join(dir, "render.mjs"));
