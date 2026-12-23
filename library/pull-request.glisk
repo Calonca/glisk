@@ -3,7 +3,8 @@
 -- (`diff`, read by the host a file at a time: files on the left, the diff on the right): first
 -- all the commits together, then "previous" and "next" step through the stack one commit at a
 -- time; "Description" (or d) opens the description, or the commit's message, over the diff.
--- "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
+-- "Create" pushes the branch and opens the pull request, "Create and merge" also
+-- merges it at once (squash, or the method the repository allows), "Not yet" answers no.
 -- Once the branch has an open pull request (`pr`, from gh), it says so, and beside Merge one line
 -- says what CI says ("CI running", "CI failed: names", "Ready to merge"; clicked, each check), and the
 -- buttons are "Open" (the person's browser) and "Merge": squash and merge (or the one method the
@@ -89,7 +90,8 @@ column gap=8
           chip "Merged" good
         else
           if $base_ok != ""
-            button "Create pull request" on_click: run create
+            button "Create" on_click: run create
+            button "Create and merge" on_click: run create_merge
           button "Not yet" on_click: run later
       diff dir=$dir range=("{$remote}/{$base}...{$branch}" if picked == -1 else "{$commits[picked].hash}^!") files=($stat.files if picked == -1 else []) fill
     else
@@ -164,7 +166,8 @@ column gap=8
 
       else if pr_state != "MERGED"
         if $base_ok != "" and len($commits) > 0
-          button "Create pull request" on_click: run create
+          button "Create" on_click: run create
+          button "Create and merge" on_click: run create_merge
         button "Not yet" on_click: run later
       if len($commits) > 0
         button "Review changes" on_click: set picked = -1 expand
