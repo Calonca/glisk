@@ -773,7 +773,8 @@ list t, i in items
 - **Keys**: lists come with keys of their own, and `key` adds more. The first list whose rows are
   clicked gets the arrows (and `j`/`k` full screen), which move the selection and do the row's
   click without `expand`, skipping rows whose click does what the selected row's does (a folder
-  row that opens its first file). The first list whose rows are not clicked (else that same list)
+  row that opens its first file); `key "enter" "open" expand` beside it then opens the row they
+  chose. The first list whose rows are not clicked (else that same list)
   pages: PgUp, PgDn, Home, End (`g`/`G` full screen). So beside a long list of rows not clicked (a
   diff beside its file tree) the paging keys scroll that one, and the selection stays; only when
   one list has both do they move its selection (a log's End selects its last line). Once a list's
