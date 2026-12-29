@@ -80,6 +80,8 @@ const ROLE = [
 ];
 
 const MAX_SOURCE = 4 << 20; // a chunk longer than this is drawn plain
+export const MAX_LINE = 2000; // a longer line is drawn plain, and left out of what is coloured
+const QUICK = 2000;
 export const CHUNK = 150; // lines coloured together: a long side is coloured a chunk at a time
 // Languages whose block comments' middle lines start with `*`: a chunk starting inside one is
 // coloured as if a `/*` came before it.
@@ -122,16 +124,19 @@ function side(texts, lang, first) {
 }
 
 // A hunk's lines ({ kind: " " | "-" | "+", text }) to (i) => the tokens of line i. A line's
-// side is coloured with the up to CHUNK lines around it on that side, when first asked for.
+// side is coloured with the up to CHUNK lines around it on that side, when first asked for;
+// with `quick`, null instead when that would take long (over QUICK characters, not coloured yet).
 export function hunkTokens(lines, lang) {
   if (!lang) return () => [];
   let where = null; // per line [old index or -1, new index or -1]
   const texts = [[], []], done = [new Map(), new Map()];
-  const chunk = (s, c) => {
+  const chunk = (s, c, quick) => {
     let t = done[s].get(c);
     if (!t) {
+      const part = texts[s].slice(c * CHUNK, (c + 1) * CHUNK);
+      if (quick && part.reduce((n, l) => n + l.length, 0) > QUICK) return null;
       try {
-        t = side(texts[s].slice(c * CHUNK, (c + 1) * CHUNK), lang, c === 0);
+        t = side(part, lang, c === 0);
       } catch (_) {
         t = [];
       }
@@ -139,18 +144,20 @@ export function hunkTokens(lines, lang) {
     }
     return t;
   };
-  return (i) => {
+  return (i, quick = false) => {
     if (!where) {
       const w = new Array(lines.length);
       for (let j = 0; j < lines.length; j++) {
         const k = lines[j].kind;
-        w[j] = [k !== "+" ? texts[0].push(lines[j].text) - 1 : -1, k !== "-" ? texts[1].push(lines[j].text) - 1 : -1];
+        const text = lines[j].text.length > MAX_LINE ? "" : lines[j].text;
+        w[j] = [k !== "+" ? texts[0].push(text) - 1 : -1, k !== "-" ? texts[1].push(text) - 1 : -1];
       }
       where = w;
     }
     const w = where[i];
     if (!w) return [];
     const s = w[1] >= 0 ? 1 : 0, x = w[s]; // context lines take the new side
-    return chunk(s, Math.floor(x / CHUNK))[x % CHUNK] ?? [];
+    const t = chunk(s, Math.floor(x / CHUNK), quick);
+    return t && (t[x % CHUNK] ?? []);
   };
 }

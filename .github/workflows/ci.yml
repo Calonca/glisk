@@ -58,6 +58,9 @@ jobs:
       - name: Diff view test
         run: node diff-test.mjs
 
+      - name: Diff switch test
+        run: node diff-switch-test.mjs
+
       - name: List room test
         run: node list-room-test.mjs
 

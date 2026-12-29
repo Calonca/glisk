@@ -5,8 +5,9 @@
 // to compare (`dir`, `range` or `base`/`head`, `file`, `files`), the view reads git itself.
 //
 // Used by the glisk mod and the facts mod alike: a host keeps a DiffCtrl per diff node (by its
-// id), passes it and the node to a DiffView it keeps (cx.new(DiffView, { n, ctrl, opts })), and
-// gives keys to ctrl.handleKey(name, e, { full }) (true: taken). opts:
+// id), passes it and the node to a DiffView it keeps (cx.new(DiffView, { n, ctrl, opts })), hands
+// a changed node to ctrl.show({ n, opts }) and keys to ctrl.handleKey(name, e, { full }) (true:
+// taken). opts:
 //   machine        the machine git runs on (null: this computer)
 //   homeOf(m)      that machine's home folder, for a `dir` starting with "~"
 //   icon(name)     a path for svg() (chevrons), as render.js's
@@ -43,7 +44,7 @@ const NO_UPSTREAM = "this branch has no upstream: nothing counts as unpushed";
 const CODE = 12.5, CHAR = CODE * 0.6, TREE_WIDTH = 260, NARROW = 640;
 const PROBE = 200, PROBE_WIDE = 64, PROBES = 64, PROBES_MAX = 4096; // what is measured, see probes()
 const PAN = 8, PAN_MAX = 4000, POLL = 4000, MAX_LINE = 2000;
-const ALL_AT_ONCE_MAX = 200000, FILES_AT_ONCE = 500, RANGES = 16;
+const ALL_AT_ONCE_MAX = 200000, FILES_AT_ONCE = 500, RANGES = 16, RANGES_ROWS = 600000;
 const LIST_ROW = 26, LINE_ROW = 20, ROWS_MAX = 950000;
 const TOGGLES = [["all-files", "a", "all files"], ["side-by-side", "s", "side by side"], ["wrap", "w", "wrap"]];
 
@@ -108,6 +109,12 @@ function keepRepo(key, repo) {
   rangeCache.delete(key);
   rangeCache.set(key, repo);
   while (rangeCache.size > RANGES) rangeCache.delete(rangeCache.keys().next().value);
+  // (and fewer when they are long: 200,000 rows take some 60 to 80 MB)
+  let rows = 0;
+  for (const [k, r] of [...rangeCache].reverse()) {
+    rows += r.rows?.length ?? 0;
+    if (k !== key && rows > RANGES_ROWS) rangeCache.delete(k);
+  }
 }
 
 // The files a widget passed (`read: "diff-stat"`: {path, old_path, status, added, removed,
@@ -246,6 +253,13 @@ export class DiffCtrl {
   constructor() {
     this.view = null;
   }
+  // The node with new values. Not through the entity's `set_props`: Herdr first notes every
+  // property the view reaches, to undo a failed update, and refuses a view that reaches 100,000
+  // of them, as one holding a few thousand lines does. It then stayed on the range it had.
+  show({ n, opts }) {
+    this.view?.props({ n, opts });
+    this.view?.redraw();
+  }
   // A key (render.js keyName's name): true when the diff took it.
   handleKey(name, e, { full = false } = {}) {
     return this.view ? this.view.key(name, e, full) : false;
@@ -299,6 +313,21 @@ export class DiffView extends View {
         cx.notify();
       }
     });
+    this.toColour = []; this.colourWake = null;
+    cx.spawn(async (cx) => {
+      while (this.live) {
+        if (!this.toColour.length) {
+          await new Promise((resolve) => {
+            this.colourWake = resolve;
+          });
+          this.colourWake = null;
+        }
+        await new Promise((resolve) => cx.timer.after(1, () => resolve()));
+        const until = now() + 8;
+        while (this.toColour.length && now() < until) this.toColour.shift()();
+        if (this.live && !this.toColour.length) this.redraw();
+      }
+    });
     this.props(props);
     readKept().then((k) => {
       if (!this.live) return;
@@ -341,6 +370,7 @@ export class DiffView extends View {
     });
   }
 
+  // (a host that calls the entity's `set_props`: see DiffCtrl.show)
   update(props) {
     this.props(props);
   }
@@ -348,6 +378,8 @@ export class DiffView extends View {
   dispose() {
     this.live = false;
     this.gen++;
+    this.toColour = [];
+    this.colourWake?.();
     syntaxWaiting.delete(this);
     this.wakeup?.();
   }
@@ -360,7 +392,7 @@ export class DiffView extends View {
   syntaxCame() {
     if (!this.live) return;
     this.tokens.clear();
-    this.this.redraw();
+    this.redraw();
   }
 
   // The node's values: what to compare (a new range switches to it, from the ranges kept), the
@@ -384,6 +416,7 @@ export class DiffView extends View {
     const fileAsked = typeof n.file === "string" && n.file ? n.file : null;
     if (key !== this.repoKey) {
       this.repoKey = key;
+      this.shownGen = (this.shownGen ?? 0) + 1;
       this.place = { dir, machine };
       this.spec = dir && spec ? spec : null;
       this.gen++;
@@ -392,7 +425,10 @@ export class DiffView extends View {
       this.repo.lastSelected = this.selected;
       const had = cachedRepo(key);
       this.repo = had ?? freshRepo();
-      this.lit = null; this.litPair = null;
+      this.lit = null; this.litPair = null; this.cursor = null; this.pendingFile = null;
+      // (kept per file and line: those of the range before)
+      this.tokens.clear(); this.toColour = [];
+      this.lines = { first: 0, count: 0 }; this.seenFirst = 0;
       keepRepo(key, this.repo);
       if (!had) {
         const seeded = seedFiles(n.files);
@@ -817,8 +853,10 @@ export class DiffView extends View {
   // frame may), the last rows showing meanwhile.
   layRows(cx) {
     const repo = this.repo, { key, fit } = this.rowsKey();
-    if (repo.rowsKey === key || repo.building === key) return;
-    repo.building = key; this.lit = null; this.litPair = null;
+    if (repo.rowsKey === key || (repo.building?.key === key && repo.building.gen === this.shownGen)) return;
+    // (another range shown meanwhile stops it: shown again, this one is laid out anew)
+    const building = { key, gen: this.shownGen };
+    repo.building = building; this.lit = null; this.litPair = null;
     const t0 = now();
     const iter = this.allRows(fit);
     const out = new RowStore();
@@ -859,7 +897,7 @@ export class DiffView extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         await new Promise((resolve) => cx.timer.after(1, () => resolve()));
-        if (repo.building !== key || this.repo !== repo || !this.live) return;
+        if (repo.building !== building || building.gen !== this.shownGen || !this.live) return;
         if (step()) {
           done();
           this.redraw();
@@ -937,7 +975,14 @@ export class DiffView extends View {
         of = lines ? s.hunkTokens(lines, s.languageOf(path)) : () => [];
         this.tokens.set(hkey, of);
       }
-      t = text.length > MAX_LINE ? [] : of(line);
+      t = text.length > MAX_LINE ? [] : of(line, true);
+      // (Herdr cuts off a drawing that takes long, and its rows stay empty: coloured in a task
+      // of its own, plain until then)
+      if (!t) {
+        this.toColour.push(() => of(line));
+        this.colourWake?.();
+        return [];
+      }
       this.tokens.set(key, t);
     }
     return t;
@@ -1048,13 +1093,17 @@ export class DiffView extends View {
   summary(p, t) {
     const repo = this.repo, list = [];
     const add = repo.files.reduce((n, f) => n + (f.added ?? 0), 0), del = repo.files.reduce((n, f) => n + (f.removed ?? 0), 0);
-    if (repo.range) list.push({ text: `${repo.range.label}   `, color: p.subtext });
+    // (before git answered: what the widget asked for)
+    const label = repo.range?.label ?? (this.spec?.commit ? this.spec.commit.slice(0, 7) : this.n?.range);
+    if (label) list.push({ text: `${label}   `, color: p.subtext });
     const what = [];
     if (repo.commits !== null && repo.commits !== undefined) what.push(plural(repo.commits, "commit"));
-    what.push(plural(repo.files.length, "file"));
-    list.push({ text: `${what.join(" · ")}   `, color: p.muted });
-    list.push({ text: `+${add}`, color: p.green }, { text: ` −${del}`, color: p.red });
-    if (repo.stage === "resolving" || this.reading || (repo.stage === "ready" && this.busy)) list.push({ text: "   reading…", color: p.muted });
+    if (repo.range || repo.files.length) {
+      what.push(plural(repo.files.length, "file"));
+      list.push({ text: `${what.join(" · ")}   `, color: p.muted });
+      list.push({ text: `+${add}`, color: p.green }, { text: ` −${del}`, color: p.red });
+    }
+    if ((repo.range || repo.files.length) && (repo.stage === "resolving" || this.reading || (repo.stage === "ready" && this.busy))) list.push({ text: "   reading…", color: p.muted });
     if (repo.commit) list.push({ text: `   ${repo.commit.subject}`, color: p.text });
     const toggles = [
       this.toggleButton("diff-all", "all files", this.allFiles, t, (cx) => this.toggle("all-files", cx)),
