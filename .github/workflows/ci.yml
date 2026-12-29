@@ -55,5 +55,8 @@ jobs:
       - name: Page keys test
         run: node page-keys-test.mjs
 
+      - name: List room test
+        run: node list-room-test.mjs
+
       - name: Check the installer's syntax
         run: bash -n install.sh
