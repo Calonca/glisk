@@ -120,13 +120,14 @@ parameters:
 The release program is `target/release/glisk`. `crates/glisk-cli/tests/binders.rs` also runs the
 mod's `rt.js` with `node` and skips that comparison when `node` is not installed.
 
-Three Node scripts check the other targets (the first needs the WASM build, the second uses
+These Node scripts check the other targets (the first needs the WASM build, the second uses
 `target/debug/glisk` when it exists, else `glisk` on `PATH`):
 
     node wasm-try.mjs library/bar-chart.glisk library/bar-chart.json text
     node html-click-test.mjs     # clicks in a page made by `glisk html --page`
     node page-keys-test.mjs      # which list the paging keys move, in the mod's render.js
     node list-room-test.mjs      # a list taller than its pane shrinks to it, in the mod's render.js
+    node popover-press-test.mjs  # which presses close a popover, in the mod's render.js
 
 ## More
 

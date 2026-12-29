@@ -841,8 +841,10 @@ root.addEventListener("pointerleave",()=>{if(!hvAt)return;const was=JSON.parse(h
 /// `glisk-expand` with `detail = {id}` (show the widget full screen). The page decides what to
 /// do; nothing leaves the page by itself.
 const SEND_SCRIPT: &str = r#"(()=>{const root=document.currentScript.parentElement;
-// an open popover: a press outside it does its click (its hidden `.pout`)
-document.addEventListener("pointerdown",(ev)=>{for(const p of root.querySelectorAll(".pop[data-open]"))if(!p.contains(ev.target))p.querySelector(":scope>i.pout")?.click()},true);
+// an open popover: a press outside it does its click (its hidden `.pout`), as does one on what it
+// hangs from when nothing there is clicked
+document.addEventListener("pointerdown",(ev)=>{for(const p of root.querySelectorAll(".pop[data-open]")){const f=p.firstElementChild,own="button,input,textarea,[data-set],[data-send],[data-run],[data-expand],[data-copy]";
+if(!p.contains(ev.target)||(f.contains(ev.target)&&!f.matches(own)&&!f.querySelector(own)))p.querySelector(":scope>i.pout")?.click()}},true);
 const fire=(name,detail)=>root.dispatchEvent(new CustomEvent(name,{bubbles:true,composed:true,detail}));
 const act=(el)=>{const d=el.dataset,id=d.id;if(d.send!==undefined)fire("glisk-send",{message:d.send,id});
 if(d.run!==undefined)fire("glisk-run",{...JSON.parse(d.run),id});if(d.expand!==undefined)fire("glisk-expand",{id});

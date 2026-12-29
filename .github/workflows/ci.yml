@@ -61,5 +61,8 @@ jobs:
       - name: List room test
         run: node list-room-test.mjs
 
+      - name: Popover press test
+        run: node popover-press-test.mjs
+
       - name: Check the installer's syntax
         run: bash -n install.sh

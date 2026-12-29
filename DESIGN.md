@@ -162,8 +162,10 @@ popover <bool> [on_click: …]   its first line is what it hangs from; the lines
                           under it while the condition holds, over what follows (a "more" menu);
                           a press outside them does `on_click`: `popover menu on_click: set menu =
                           false`, then `button "more {n}" on_click: set menu = not menu`, then the
-                          choices, each `button x on_click: set picked = x, menu = false`. Not in
-                          a list's row
+                          choices, each `button x on_click: set picked = x, menu = false`. A click
+                          on the first line is its own (here it closes the menu too); where that
+                          line has nothing to click, a press on it counts as outside. Not in a
+                          list's row
 let <name> = <value>      a value worked out once per bind, named for the lines after it in its
                           block (and their children); the widget's own `let`s (not indented)
                           hold everywhere in it. Draws nothing
@@ -771,7 +773,8 @@ list t, i in items
 - **Keys**: lists come with keys of their own, and `key` adds more. The first list whose rows are
   clicked gets the arrows (and `j`/`k` full screen), which move the selection and do the row's
   click without `expand`, skipping rows whose click does what the selected row's does (a folder
-  row that opens its first file). The first list whose rows are not clicked (else that same list)
+  row that opens its first file); `key "enter" "open" expand` beside it then opens the row they
+  chose. The first list whose rows are not clicked (else that same list)
   pages: PgUp, PgDn, Home, End (`g`/`G` full screen). So beside a long list of rows not clicked (a
   diff beside its file tree) the paging keys scroll that one, and the selection stays; only when
   one list has both do they move its selection (a log's End selects its last line). Once a list's

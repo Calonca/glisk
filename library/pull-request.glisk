@@ -3,6 +3,8 @@
 -- (`diff`, read by the host a file at a time: files on the left, the diff on the right): first
 -- all the commits together, then "previous" and "next" step through the stack one commit at a
 -- time; "Description" (or d) opens the description, or the commit's message, over the diff.
+-- Keys: up and down choose a commit, enter opens it (all of them when none is chosen); in the
+-- review left and right step through the commits, escape goes back (first it closes a pop-up).
 -- "Create" pushes the branch and opens the pull request, "Create and merge" also
 -- merges it at once (squash, or the method the repository allows), "Not yet" answers no.
 -- Once the branch has an open pull request (`pr`, from gh), it says so, and beside Merge one line
@@ -26,6 +28,7 @@ column gap=8
   let ci = ("CI failed: {failed_names}" if failing > 0 else "CI running ({len(checks) - running} of {len(checks)} done)" if running > 0 else "Conflicts with {$remote}/{$base}" if ($pr.mergeable ?? "") == "CONFLICTING" else "Ready to merge" if ($pr.mergeable ?? "") == "MERGEABLE" else "Checking whether it can merge")
   let ci_bad = failing > 0 or (running == 0 and ($pr.mergeable ?? "") == "CONFLICTING")
   let ci_good = failing == 0 and running == 0 and ($pr.mergeable ?? "") == "MERGEABLE"
+  let checks_shown = ci_open and pr_state == "OPEN" and len(checks) > 0
   if full
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
@@ -37,10 +40,14 @@ column gap=8
       let about = ($body if picked == -1 else trim($commits[picked].body))
       key "," "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
       key "." "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
+      key "left" "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
+      key "right" "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
       if about != ""
-        key "d" "description" set desc = not desc
+        key "d" "description" set desc = not desc, ci_open = false
       if desc
         key "escape" "close the description" set desc = false
+      else if checks_shown
+        key "escape" "close the checks" set ci_open = false
       row gap=8
         button "‹ previous" on_click: set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
         button "next ›" on_click: set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
@@ -102,6 +109,10 @@ column gap=8
         else
           button "Not yet" on_click: run later
   else
+    if checks_shown
+      key "escape" "close the checks" set ci_open = false
+    if len($commits) > 0
+      key "enter" "open the changes" expand
     text $title class=title_3 clip
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"

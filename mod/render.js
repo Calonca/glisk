@@ -874,6 +874,8 @@ function boxClick(el, n, opts, t) {
 }
 
 const clickable = (n) => !!(n && (n.set || n.run || n.send != null || n.expand || n.copy != null));
+// whether something in it does something when pressed (a button, a clicked row, a text box)
+const takesPress = (n) => !!n && (clickable(n) || n.k === "input" || (n.kids ?? []).some(takesPress));
 
 // A list's rows, lazy (bind.js) or given (`kids`).
 const count = (l) => (l.lazy ? l.count : (l.kids ?? []).length);
@@ -1307,19 +1309,28 @@ function nodeEl(n, t, opts, parent = "column") {
       el = boxClick(hovering(el, n, opts), n, opts, t);
       break;
     // what it hangs from, then (open) the rest floating under it in a layer over the window; a
-    // press outside them does its click
+    // press outside them does its click. A left press on what it hangs from is left to its own
+    // click (`set menu = not menu`): closed here on the press, that click opened it again
     case "popover": {
       const [first, ...rest] = (n.kids ?? []).map((k) => node(k, t, opts, "column"));
-      const trigger = div().flex_none().child(first ?? div());
+      let trigger = div().flex_none().child(first ?? div());
+      if (n.open && rest.length) trigger = trigger.on_mouse_down_out((e, cx) => pressedOut("trigger", e, cx));
+      const ownClick = takesPress(n.kids?.[0]);
+      // each of the two says when a press is outside it: outside both, the second one does the click
+      let last = null;
+      const pressedOut = (part, e, cx) => {
+        const { x, y } = e.position;
+        const outside = ownClick && e.button === "left" ? last && last.part !== part && last.x === x && last.y === y : part === "box";
+        last = outside ? null : { part, x, y };
+        if (outside && clickable(n)) click(n, opts, cx);
+      };
       el = Popup.new(n.id, trigger).anchor("top_left");
       // as wide as what it hangs from (as the layout), not stretched across its column
       if (n.open && rest.length) {
         // (as wide as a child given a width: a long text to read, else at most 360)
         const wide = (n.kids ?? []).slice(1).some((k) => k.w != null);
         const box = v_flex().gap(4).p(6).mt(4).min_w(180).when(!wide, (e) => e.max_w(360)).rounded(RADIUS.surface).border_1().border_color(t.border).bg(t.popover ?? t.background).shadow_lg().children(rest)
-          .on_mouse_down_out((_e, cx) => {
-            if (clickable(n)) click(n, opts, cx);
-          });
+          .on_mouse_down_out((e, cx) => pressedOut("box", e, cx));
         el = el.content(box);
       }
       el = h_flex().flex_none().child(el);
