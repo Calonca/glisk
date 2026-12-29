@@ -1,7 +1,7 @@
 // What the diff view reads from git and how its rows are laid out, as plain data (ported from
 // the diff-js mod). No Herdr imports: `node --test diff-test.mjs` runs these as they are.
 
-import { wrappedLines } from "./diff_wrap.js";
+import { wrap, wrappedLines } from "./diff_wrap.js";
 
 // git's empty tree: the "before" of a root commit, or of a repo with no commit yet.
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -197,6 +197,7 @@ export const pathspec = (path) => `:(top,literal)${path}`;
 
 // --- rows ---------------------------------------------------------------------------------
 
+const LONG_LINE = 20000;
 const isWord = (c) => /[\p{L}\p{N}_]/u.test(c);
 
 // The part of `old` and `new` that differs ([start, end) indices), once their common start
@@ -226,17 +227,27 @@ export const diffRows = (file, diff, sideBySide, fit) => [...diffRowsIter(file, 
 export function* diffRowsIter(file, diff, sideBySide, fit) {
   if (diff.binary) { yield { k: "notice", file, text: "binary file" }; return; }
   if (!diff.hunks.length) { yield { k: "notice", file, text: "no changes to show (a rename or a mode change)" }; return; }
-  const pieces = (text) => (fit ? wrappedLines(text, fit) : 1);
+  // (a long line's pieces are kept on it, as diff_view.js `wrapped` does: finding them again while
+  // a row is drawn takes longer than Herdr lets a drawing take, and the rows stayed empty)
+  const pieces = (line) => {
+    if (!fit) return 1;
+    if (line.text.length <= LONG_LINE || !fit.key) return wrappedLines(line.text, fit);
+    if (line.wrapFit !== fit.key) {
+      line.pieces = wrap(line.text, fit);
+      line.wrapFit = fit.key;
+    }
+    return line.pieces.length;
+  };
   const out = [];
   for (let h = 0; h < diff.hunks.length; h++) {
     const hunk = diff.hunks[h];
     out.push({ k: "hunk", file, hunk: h });
     const lines = hunk.lines;
     const split = (left, right) => {
-      const a = left ? pieces(lines[left.line].text) : 1, b = right && right !== left ? pieces(lines[right.line].text) : 1, n = a > b ? a : b;
+      const a = left ? pieces(lines[left.line]) : 1, b = right && right !== left ? pieces(lines[right.line]) : 1, n = a > b ? a : b;
       for (let part = 0; part < n; part++) out.push({ k: "split", file, hunk: h, left, right, part });
     };
-    const uni = (cell) => { for (let part = 0, n = pieces(lines[cell.line].text); part < n; part++) out.push({ k: "uni", file, hunk: h, cell, part }); };
+    const uni = (cell) => { for (let part = 0, n = pieces(lines[cell.line]); part < n; part++) out.push({ k: "uni", file, hunk: h, cell, part }); };
     let i = 0;
     while (i < lines.length) {
       if (lines[i].kind === " ") {

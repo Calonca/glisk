@@ -940,8 +940,8 @@ export default class Glisk extends View {
             const ctrl = new DiffCtrl();
             views.set(n.id, { entity: cx.new(DiffView, { n, ctrl, opts }), ctrl, text });
           } else if (v.text !== text) {
+            v.ctrl.show({ n, opts });
             v.text = text;
-            v.entity.set_props({ n, ctrl: v.ctrl, opts });
           }
         } catch (e) {
           console.log(`glisk: diff view ${n.id}: ${e?.message ?? e}`);
