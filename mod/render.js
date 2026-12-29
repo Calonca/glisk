@@ -1196,7 +1196,13 @@ function nodeEl(n, t, opts, parent = "column") {
       // form the host gives a height), else (a card as tall as what it holds: a pin, a fact whose
       // text is not measured yet) its rows' height, as there is no room to fill: flex_1 would be 0
       // a list that takes drops keeps its height, empty too: there is room to drop on
-      if (n.h) return el.flex_none().h((n.drop ? n.h : Math.min(n.h, rowTops(n)[total])) + bars);
+      if (n.h) {
+        const h = (n.drop ? n.h : Math.min(n.h, rowTops(n)[total])) + bars;
+        // (where the form has a height of its own, in a column with less room left than that, it is
+        // as tall as the room, at least 3 rows: past the pane's edge its last rows never showed)
+        if ((opts.full || opts.room) && parent !== "row") return el.flex_initial().h(h).min_h(Math.min(h, 3 * rowh + bars));
+        return el.flex_none().h(h);
+      }
       if (!opts.full && !opts.room) return el.flex_none().h(rowTops(n)[total] + bars);
       return el.flex_1().min_h(0);
     }
