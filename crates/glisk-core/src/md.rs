@@ -100,12 +100,30 @@ pub fn runs(s: &str) -> Vec<Run> {
             continue;
         }
         if ch == '`' {
-            if let Some(j) = (i + 1..n).find(|&j| c[j] == '`') {
-                flush(&mut cur, &mut out);
-                out.push(Run { text: c[i + 1..j].iter().collect(), mono: true, ..cur.clone() });
-                i = j + 1;
-                continue;
+            // as many backticks as opened it close it; not closed, they are letters
+            let ticks = |from: usize| c[from..].iter().take_while(|x| **x == '`').count();
+            let k = ticks(i);
+            let mut j = i + k;
+            let mut end = None;
+            while j < n {
+                match ticks(j) {
+                    0 => j += 1,
+                    m if m == k => {
+                        end = Some(j);
+                        break;
+                    }
+                    m => j += m,
+                }
             }
+            if let Some(j) = end {
+                flush(&mut cur, &mut out);
+                out.push(Run { text: c[i + k..j].iter().collect(), mono: true, ..cur.clone() });
+                i = j + k;
+            } else {
+                cur.text.extend(&c[i..i + k]);
+                i += k;
+            }
+            continue;
         }
         if ch == '[' {
             if let Some(k) = (i + 1..n).find(|&k| c[k] == ']' || c[k] == '[').filter(|&k| c[k] == ']' && c.get(k + 1) == Some(&'(')) {
@@ -199,6 +217,47 @@ mod tests {
         assert_eq!(show("2 * 3 and **open"), "2 * 3 and **open");
         assert_eq!(show(r"a \*b\* c"), "a *b* c");
         assert_eq!(show("[no link] (x)"), "[no link] (x)");
+        assert_eq!(show("``a ` b`` and `open and ``` too"), "<c>a ` b| and `open and ``` too");
+    }
+
+    fn shown(s: &str) -> Vec<String> {
+        doc(s)
+            .iter()
+            .map(|b| {
+                let f = |k: &str| b.get(k).map(|v| v.display()).unwrap_or_default();
+                let lines = match b.get("lines") {
+                    Some(crate::json::Value::List(l)) => l.iter().map(|x| x.display()).collect::<Vec<_>>().join("/"),
+                    _ => f("text"),
+                };
+                format!("{}{} {}", f("kind"), f("level"), lines).trim().to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reads_a_document() {
+        // a paragraph's lines are one; blank lines part blocks, none at the ends
+        assert_eq!(shown("\n\none\r\ntwo\n\n\nthree\n"), ["para0 one two", "blank0", "para0 three"]);
+        assert_eq!(shown("## Why\ntext"), ["heading2 Why", "para0 text"]);
+        // an item's next lines go on with it, also without the indent
+        assert_eq!(shown("- a\n  more\n  - b\n1. c\nlast"), ["list0 a more", "list1 b", "list0 c last"]);
+        assert_eq!(shown("> a\n> b\n\n> c"), ["quote0 a b", "blank0", "quote0 c"]);
+        assert_eq!(shown("> a\n>\n> b"), ["quote0 a", "quote0 b"]);
+        assert_eq!(shown("```rs\nlet a;\n\n  b\n```\nend"), ["code0 let a;//  b", "para0 end"]);
+        // bold over a line break is one text
+        assert_eq!(shown("**a\nb**"), ["para0 **a b**"]);
+    }
+
+    #[test]
+    fn a_document_keeps_what_does_not_close() {
+        assert_eq!(shown("a\n```\n# b\nc"), ["para0 a", "para0 ```", "heading1 b", "para0 c"]);
+        assert_eq!(shown("```\nx\n```\n```rs\ny"), ["code0 x", "para0 ```rs", "para0 y"]);
+        assert_eq!(shown("```one line```"), ["para0 ```one line```"]);
+        assert!(shown("").is_empty() && shown("\n \n").is_empty());
+        for s in ["#", "#no", "-", ">", "|", "| a", "[a](", "**", "`", "1.", "---", "\\"] {
+            doc(s);
+            runs(s);
+        }
     }
 }
 
@@ -242,6 +301,70 @@ pub fn whole_blocks(lines: &[String]) -> Vec<crate::json::Value> {
     out
 }
 
+/// A fence's info (a ``` line; one with more backticks in it is code in a paragraph).
+fn fence_of(t: &str) -> Option<&str> {
+    t.strip_prefix("```").filter(|r| !r.contains('`'))
+}
+
+/// `md_doc(text)`: a Markdown text's blocks as `markdown` draws them (bind.js `mdDoc` the same):
+/// as `md_blocks(lines, true)`, with a paragraph's lines one text (a list item's and a quote's
+/// too), one blank between blocks and none at the ends. A fence that never closes is text.
+pub fn doc(text: &str) -> Vec<crate::json::Value> {
+    use crate::json::Value;
+    let lines: Vec<String> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string()).collect();
+    let mut open = None;
+    for (i, l) in lines.iter().enumerate() {
+        if fence_of(l.trim()).is_some() {
+            open = if open.is_some() { None } else { Some(i) };
+        }
+    }
+    let literal = |l: &str| {
+        Value::obj(vec![("kind", Value::s("para")), ("text", Value::s(l.trim())), ("level", Value::Num(0.0)), ("literal", Value::Bool(true))])
+    };
+    let all = match open {
+        Some(i) => {
+            let mut a = whole_blocks(&lines[..i]);
+            a.push(literal(&lines[i]));
+            a.extend(whole_blocks(&lines[i + 1..]));
+            a
+        }
+        None => whole_blocks(&lines),
+    };
+    let field = |v: &Value, k: &str| v.get(k).map(|x| x.display()).unwrap_or_default();
+    let mut out: Vec<Value> = Vec::new();
+    // a quote's empty line parts its paragraphs
+    let mut parted = false;
+    for b in all {
+        let (kind, t) = (field(&b, "kind"), field(&b, "text"));
+        if kind == "quote" && t.is_empty() {
+            parted = true;
+            continue;
+        }
+        if kind == "blank" && out.last().is_none_or(|l| field(l, "kind") == "blank") {
+            continue;
+        }
+        let cut = std::mem::take(&mut parted);
+        if let Some(Value::Obj(last)) = out.last_mut() {
+            let was = last.get("kind").map(|x| x.display()).unwrap_or_default();
+            let on = match kind.as_str() {
+                "para" => matches!(was.as_str(), "para" | "list" | "task" | "quote"),
+                "quote" => was == "quote",
+                _ => false,
+            };
+            if on && !cut && b.get("literal").is_none() && last.get("literal").is_none() {
+                let before = last.get("text").map(|x| x.display()).unwrap_or_default();
+                last.insert("text".into(), Value::s(&format!("{before} {t}")));
+                continue;
+            }
+        }
+        out.push(b);
+    }
+    if out.last().is_some_and(|l| field(l, "kind") == "blank") {
+        out.pop();
+    }
+    out
+}
+
 pub fn blocks(lines: &[String]) -> Vec<crate::json::Value> {
     use crate::json::Value;
     let row = |kind: &str, text: &str, level: f64| -> std::collections::BTreeMap<String, Value> {
@@ -256,7 +379,7 @@ pub fn blocks(lines: &[String]) -> Vec<crate::json::Value> {
     let mut fence: Option<String> = None;
     for (i, l) in lines.iter().enumerate() {
         let t = l.trim();
-        if let Some(rest) = t.strip_prefix("```") {
+        if let Some(rest) = fence_of(t) {
             fence = if fence.is_some() { None } else { Some(rest.trim().to_string()) };
             continue;
         }

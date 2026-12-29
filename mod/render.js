@@ -8,6 +8,8 @@
 //                      listHandle(id) -> a VirtualListScrollHandle the host keeps per list id,
 //                      busy(id) -> true while that button's action runs (drawn pressed, no click),
 //                      image(path) -> path for image(),
+//                      viewer: the mod that shows a clicked picture large ("glisk"; main.js),
+//                      onViewerClose(cx) -> restore focus once that picture dialog closes,
 //                      icon(name) -> path for svg(), default mods/glisk/icons/<name>.svg,
 //                      pans: a Map kept per widget: its lists' sideways scroll, shared (optional),
 //                      room: true when the small form has a height of its own to fill (a pane) })
@@ -43,8 +45,10 @@
 
 import { div, image, svg, PathBuilder, View } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, InputState, Input, TextareaState, Textarea, Popup } from "gpui-base";
-import { theme, settings, fonts } from "herdr";
+import { theme, settings, fonts, openOverlay, shared } from "herdr";
 import { fillToLists, rowButtonAt, inputHeight, insets, inBand, ROW_SIDES, lettersWidth } from "./rt.js";
+import { findDiff } from "./diff_view.js";
+export { DiffView, DiffCtrl, isDiffNode, findDiff } from "./diff_view.js";
 
 // The look, from the glisk design system (its sizes and corners from Cydonia's bezel kit, its
 // colour roles and motion from Arc UI), drawn in the theme's colours, whose roles match the
@@ -266,7 +270,8 @@ function runEl(r, text, st, t, at, key) {
   e = e.child(text);
   if (r.b) e = bolden(e.font_semibold(), text);
   if (r.i) e = e.font_family(ITALIC_FONT).italic();
-  if (r.mono) e = e.font_family(monoFont());
+  // code in a text: on a faint fill (a code line's own runs have a tone, not `mono`)
+  if (r.mono) e = e.font_family(monoFont()).rounded(3).bg(alpha(t.foreground, "14"));
   if (r.s) e = e.line_through();
   if (r.link != null) {
     e = e.underline();
@@ -375,17 +380,24 @@ function textEl(s, st, t, wrap = false, exact = false, runs = null, at = null, m
   // `md` wrapped: its runs' words side by side, wrapping between words
   if (runs && wrap && isMd(runs)) {
     const pieces = [];
-    runs.forEach((r, i) => String(r.text).split(/(?<= )/).forEach((w, j) => w && pieces.push(runEl(r, w, st, t, at, `${i}-${j}`))));
+    // (a very long word, a URL, in parts: it wraps inside rather than past the edge)
+    const words = (x) => String(x).split(/(?<= )/).flatMap((w) => (w.length > 30 ? [...w].reduce((o, ch, k) => (k % 8 ? (o[o.length - 1] += ch) : o.push(ch), o), []) : [w]));
+    const strike = cssOf(st)["text-decoration"] === "line-through";
+    runs.forEach((r, i) => words(r.text).forEach((w, j) => w && pieces.push(runEl({ ...r, b: r.b || bold, s: r.s || strike }, w, st, t, at, `${i}-${j}`))));
     el = el.flex().flex_row().flex_wrap().children(pieces);
     if (exact) el = el.line_height(`${Math.round(size * 1.4)}px`);
     if (right) el = el.justify_end();
     return el;
   }
+  // (`md` without marks, wrapped: a text like any other)
+  if (wrap && runs && runs.every((r) => !r.tone)) runs = null;
   // code: one line of coloured runs, cut at its edge (no "…", as diff-js); `md` on one line too
   // cut at its edge, the later runs giving way first, the one cut ending in "…" (as one text)
   // (no runs left, panned past its end: a space, so the line keeps its height)
   if (runs && st?.scrolls) el = el.flex().flex_row().overflow_hidden().whitespace_nowrap().children(runs.length ? runs.map((r, i) => runEl(r, r.text, st, t, at, i)) : [div().child(" ")]);
   else if (runs) {
+    // (bold is drawn run by run: the font's weight changes nothing)
+    if (bold && runs.every((r) => !r.tone)) runs = runs.map((r) => ({ ...r, b: true }));
     let shown = fitRuns(runs, maxW, size, mono, bold);
     // Cap deeply nested run chains (e.g. a 5,000-char line with hundreds of search matches when
     // maxW is not yet measured): fold any tail past 64 runs into one plain run so GPUI never
@@ -401,7 +413,11 @@ function textEl(s, st, t, wrap = false, exact = false, runs = null, at = null, m
       const box = h_flex().min_w(0).overflow_hidden().child(e);
       chain = chain ? box.child(chain.flex_1().min_w(0)) : box;
     }
-    el = el.flex().flex_row().overflow_hidden().whitespace_nowrap().child(chain ? chain.flex_1().min_w(0) : div().child(" "));
+    const align = cssOf(st)["text-align"];
+    el = el.flex().flex_row().overflow_hidden().whitespace_nowrap();
+    if (right) el = el.justify_end();
+    else if (align === "center") el = el.justify_center();
+    el = el.child(!chain ? div().child(" ") : right || align === "center" ? chain.min_w(0) : chain.flex_1().min_w(0));
   }
   else el = el.child(s);
   // in a list's rows, lines are as tall as the compiler measures them, so `rowh` is exact
@@ -977,6 +993,8 @@ function node(n, t, opts, parent = "column") {
 }
 
 function nodeEl(n, t, opts, parent = "column") {
+  // (what is in a clicked box or list row, or hangs a menu: a picture there leaves the click to it)
+  if (clickable(n) && !opts.inClick && ["row", "column", "stack", "popover", "item"].includes(n.k)) opts = { ...opts, inClick: true };
   const kids = () => (n.kids ?? []).map((k) => node(k, t, opts, n.k));
   // a bar or chart without a width stretches along its row, or across its column
   const fill = (e) => (n.w ? e.flex_none().w(n.w) : parent === "row" ? e.flex_1() : e.w_full());
@@ -1102,7 +1120,8 @@ function nodeEl(n, t, opts, parent = "column") {
         const top = at != null && handle ? rowTops(n)[at] - handle.offset().y : null;
         const b = p ? rowButtonAt(r, p.width - ROW_SIDES, p.x - 6, measured, top != null ? p.y - top : null) : null;
         if (b) {
-          if (clickable(b) && !opts.busy?.(b.id)) click(b, opts, cx);
+          if (b.k === "image" && !clickable(b)) showLarge(b, opts, cx);
+          else if (clickable(b) && !opts.busy?.(b.id)) click(b, opts, cx);
           return;
         }
         if (clickable(r) && !opts.busy?.(r.id)) click(r, opts, cx);
@@ -1243,6 +1262,10 @@ function nodeEl(n, t, opts, parent = "column") {
       if (clickable(n) && !opts.busy?.(n.id)) {
         el = el.cursor_pointer().hover((s) => s.opacity(0.85));
         if (!opts.inRow) el = el.id(n.id).on_click((_e, cx) => click(n, opts, cx));
+      } else if (!clickable(n) && !opts.inClick) {
+        // no click of its own, nor of what it is in: a click shows it large
+        el = el.cursor_pointer().hover((s) => s.opacity(0.85));
+        if (!opts.inRow) el = el.id(n.id).on_click((_e, cx) => showLarge(n, opts, cx));
       }
       return el;
     }
@@ -1291,7 +1314,9 @@ function nodeEl(n, t, opts, parent = "column") {
       el = Popup.new(n.id, trigger).anchor("top_left");
       // as wide as what it hangs from (as the layout), not stretched across its column
       if (n.open && rest.length) {
-        const box = v_flex().gap(4).p(6).mt(4).min_w(180).max_w(360).rounded(RADIUS.surface).border_1().border_color(t.border).bg(t.popover ?? t.background).shadow_lg().children(rest)
+        // (as wide as a child given a width: a long text to read, else at most 360)
+        const wide = (n.kids ?? []).slice(1).some((k) => k.w != null);
+        const box = v_flex().gap(4).p(6).mt(4).min_w(180).when(!wide, (e) => e.max_w(360)).rounded(RADIUS.surface).border_1().border_color(t.border).bg(t.popover ?? t.background).shadow_lg().children(rest)
           .on_mouse_down_out((_e, cx) => {
             if (clickable(n)) click(n, opts, cx);
           });
@@ -1361,6 +1386,14 @@ function nodeEl(n, t, opts, parent = "column") {
         });
       }
       return fill(el);
+    }
+    case "diff": {
+      // a git diff the host keeps as a view of its own (diffViews): it reads git and draws its
+      // files and lines itself; without one (a host that cannot run git), what it was given
+      const own = opts.diffView?.(n);
+      const box = (e) => (fills(n) || n.h == null ? e.flex_1().min_h(0) : e.h(n.h));
+      if (own) return box(v_flex().w_full().min_w(0)).child(own);
+      return box(v_flex().w_full().min_w(0).gap(4)).child(diffFallback(n, t));
     }
     case "canvas": {
       // a big canvas the host keeps as a view of its own (canvasViews): drawn again only when it
@@ -1638,6 +1671,42 @@ function panRow(n, kids, opts, t) {
   }
   return el;
 }
+
+// A picture clicked, shown large: a dialog over Herdr's window (Escape or a press beside the
+// picture closes it) with the glisk mod in it (main.js, `picture`), which draws it as
+// `image … pan`. Any host of render.js opens the same one: the picture's path is under Herdr's
+// own folder already, copied there by the host, from another machine too.
+let openLarge = null;
+function showLarge(n, opts, cx) {
+  const id = openOverlay({ mod: opts.viewer ?? "glisk", kind: "dialog", frame: "none", width: 0.94, height: 0.92, props: { picture: opts.image ? opts.image(n.path) : n.path } });
+  openLarge = id;
+  const onClose = opts.onViewerClose;
+  if (!onClose || !cx) return;
+  cx.spawn(async (cx) => {
+    try {
+      for (;;) {
+        await cx.sleep(30);
+        if (openLarge !== id) return;
+        if (shared("glisk:picture:closed") === id) {
+          openLarge = null;
+          onClose(cx);
+          return;
+        }
+      }
+    } catch (_) {}
+  });
+}
+// A picture under Herdr's folder shown large, as a clicked one (opts: viewer, onViewerClose):
+// for what draws its own pictures (a diff's).
+export function showPicture(path, opts, cx) {
+  showLarge({ path }, { viewer: opts?.viewer, onViewerClose: opts?.onViewerClose }, cx);
+}
+// The dialog's view of a picture `w` × `h` pixels big: fitted, with a press beside it given to
+// `onBeside`.
+export function pictureView(path, [w, h], opts) {
+  return imagePanEl({ k: "image", id: "picture", path, pan: true, pixels: [w, h], css: { flex: 1, "min-width": 0 } }, opts, look(theme()), false);
+}
+
 function imagePanEl(n, opts, t, inRow) {
   const form = formOf(opts), boxW = form.canvasW;
   const views = opts.views ?? form.views;
@@ -1678,7 +1747,7 @@ function imagePanEl(n, opts, t, inRow) {
     views.set(key, { ...v, z, seen: views.get(key)?.seen ?? view.seen });
     if (n.zoom && z !== n.zoom.value) opts.onSet?.(n.zoom.state, z, cx);
   };
-  let el = div().id(n.id).relative().when(fillsHeight, (e) => e.flex_1().min_h(n.h ?? 120)).when(!fillsHeight, (e) => e.h(H)).rounded(4).overflow_hidden().bg(t.raised).cursor_pointer()
+  let el = div().id(n.id).relative().when(fillsHeight, (e) => e.flex_1().min_h(n.h ?? 120)).when(!fillsHeight, (e) => e.h(H)).overflow_hidden().when(!opts.onBeside, (e) => e.rounded(4).bg(t.raised)).cursor_pointer()
     .when(n.w != null, (e) => e.flex_none().w(n.w)).when(n.w == null && inRow, (e) => e.flex_1().min_w(0)).when(n.w == null && !inRow, (e) => e.w_full())
     .on_size_change((size, cx) => {
       const w = size.width / zoomOf(), h = size.height / zoomOf();
@@ -1691,6 +1760,10 @@ function imagePanEl(n, opts, t, inRow) {
     });
   if (W > 0) el = el.child(image(path).absolute().left(leftOf(view)).top(topOf(view)).w(pw0 * view.k).h(ph0 * view.k));
   return el.on_mouse_down("left", (e, cx) => {
+    if (opts.onBeside && e.local_position && W > 0) {
+      const x = e.local_position.x / zoomOf() - leftOf(view), y = e.local_position.y / zoomOf() - topOf(view);
+      if (x < 0 || y < 0 || x > pw0 * view.k || y > ph0 * view.k) return opts.onBeside(cx);
+    }
     if (e.click_count === 2) {
       imagePress = null;
       // a double click fits; with `pixels`, from fitted it shows 100% about the pointer
@@ -1860,6 +1933,18 @@ function rowCanvasEl(n, opts, t) {
     if (built) el = el.child(globalThis.window.paint_path(built, c).absolute().top(0).left(0).size_full());
   }
   return el;
+}
+
+// A diff without a view of its own: what it compares, then the files it was given.
+function diffFallback(n, t) {
+  const files = Array.isArray(n.files) ? n.files : [];
+  const what = n.range || (n.head ? `${n.base}..${n.head}` : `${n.base ?? ""} (working tree)`);
+  const color = (s) => ({ A: t.ansi2, D: t.ansi1, R: t.ansi4, C: t.ansi4 })[s] ?? t.ansi3;
+  const row = (f) => h_flex().gap(8).text_size(12).font_family(monoFont())
+    .child(div().w(12).text_color(color(f.status)).child(String(f.status ?? "M")))
+    .child(div().flex_1().min_w(0).truncate().child(f.old_path ? `${f.old_path} → ${f.path}` : String(f.path ?? "")))
+    .child(div().text_color(t.muted).child(f.binary ? "binary" : `+${f.added ?? 0} −${f.removed ?? 0}`));
+  return v_flex().gap(2).child(div().text_size(12).text_color(t.muted).child(`± ${what}`)).children(files.slice(0, 200).map(row));
 }
 
 // a canvas's paths as built, by its node (see canvasEl)
@@ -2728,6 +2813,9 @@ export function handleKey(tree, e, opts, cx, { full = false } = {}) {
     click(declared, opts, cx);
     return true;
   }
+  // then a diff's own keys (its files, pages, toggles): only its view is drawn again
+  const diff = findDiff(tree);
+  if (diff && opts.diffCtrl?.(diff.id)?.handleKey(name, e, { full })) return true;
   if (!full && !["up", "down", "pageup", "pagedown", "home", "end"].includes(name)) return false;
   const { select, page } = navLists(tree, opts);
   const step = { up: -1, down: 1, ...(full ? { k: -1, j: 1 } : {}) }[name];

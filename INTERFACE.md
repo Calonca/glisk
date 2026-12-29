@@ -286,6 +286,10 @@ Tab reaches a mod only as an action: bind `tab` and `shift-tab` in a key context
 
 Herdr's `image()` loads only files under its own folder (`$HERDR_APP_HOME`, by default
 `~/.config/herdr-app`). The `image` option maps each `path` from the data to such a place.
+A picture without a click is shown large when clicked: render.js opens a Herdr dialog with the mod
+named by the `viewer` option (`"glisk"`), so the glisk mod must be installed beside the host's;
+the dialog gets that mapped path as `props().picture`, and calls `onViewerClose(cx)` when it closes
+so the host can return keyboard focus to itself.
 - A host that keeps pictures with its own records copies them under Herdr's folder when the
   record is made; the stored data then names those copies, and `image` maps them.
 - The standalone `glisk` mod copies pictures at absolute paths into `.glisk-cache` in
@@ -383,8 +387,14 @@ The package, exactly:
   widget's space. A word that is `~` or starts with `~/` means that machine's home folder: the
   host replaces it before running (`glisk data` uses `$HOME`); nothing else is expanded.
 - `every`: seconds between runs while the widget is shown or pinned (run commands only).
+- `sooner`: `{"every": 15, "while": "pr.running"}`: the next run after that many seconds instead
+  while that place in the data is set (a number not 0, a text, list or record not empty, true),
+  as a pull request's checks run. `glisk build` says when to run next (`"every"` beside the data).
 - `actions`: `{"stop": {"run": ["queue", "cancel"]}, "list": {"run": [...], "data": true}}`.
-  Names are lower case letters, digits and `_`; `refresh` is built in and not declared. A button's
+  Names are lower case letters, digits and `_`; `refresh` is built in and not declared, and so is
+  `browse URL`: the host opens that web address (http or https) in the person's own browser, on
+  their computer even for a space on another machine (`glisk act` opens it with `xdg-open`, or
+  `open` on a Mac). A button's
   `on_click: run stop a.id` runs `queue cancel <a.id>` (values appended as texts, same `~` rule, no shell),
   then the host runs the source again and draws; with `"data": true` what the action prints is
   the new data instead. A package may have only `actions` (the data is then passed when shown).
@@ -402,12 +412,13 @@ The package, exactly:
   did not start with `-` may not start with `-`, and neither may a value a button passes: no value
   becomes an option. The values are in the data under their names.
 - A command is a list of words (its output is JSON), or `{"run": [words], "read": "json" | "jsonl"
-  | "text" | "lines" | "columns" | "diff" | "paths" | "images", "columns": ["hash", "time:number", "subject"], "cwd":
+  | "text" | "lines" | "columns" | "records" | "diff" | "paths" | "images", "columns": ["hash", "time:number", "subject"], "cwd":
   "{dir}"}`: `jsonl` a list of values, one JSON value per line (blank lines skipped; a line that
   is not JSON gives `{"error", "line"}` in its place), `paths` path lines (`find`, `git
   ls-files`) nested into an object for `walk` (a folder an object of what is in it, a file
   `true`; a path ending in `/` or that another goes on from is a folder, so an empty folder needs its `/`: `find . -mindepth 1 ( -type d -printf %p/\n ) -o -print`), `text`
-  the whole output (without its last newline), `images` picture paths, one per line (`find
+  the whole output (without its last newline), `records` as `columns` but each record ending in a NUL (`git log -z`: a last
+  column may hold lines and tabs), `images` picture paths, one per line (`find
   pics -type f`), as `{path, name, w, h}`: the size in pixels read from each file's header (PNG,
   JPEG, GIF, WebP, BMP; `null` for a file that is none of them, so a widget writes `p.w ?? 0`;
   a relative path is the command's `cwd`'s; the files are read where glisk reads the output, so

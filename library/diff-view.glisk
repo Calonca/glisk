@@ -83,7 +83,7 @@ column fill gap=8
                 text "+{$diff.files[r.file].added}" mono good
             else
               if r.kind == "end"
-                text "end of {r.text}{"  ·  tab for the next file" if not all_files and r.file < len($diff.files) - 1 else ""}" mono muted small clip
+                text "end of {r.text}{"  ·  tab for the next file" if not all_files and r.file < len($diff.files) - 1 else ""}" mono muted clip
               else
                 if r.kind == "hunk"
                   text "⋯ {r.text}" mono clip muted if i != $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1) accent if i == $diff.stops[stop].row - (0 if all_files else $diff.files[$diff.stops[stop].file].row + 1)
@@ -116,6 +116,6 @@ column fill gap=8
                     text r.new_text mono clip fill sync-scroll code=$diff.files[r.file].path white-space=("normal" if wrapped else "nowrap")
               else
                 if r.kind == "end"
-                  text "end of {r.text}{"  ·  tab for the next file" if not all_files and r.file < len($diff.files) - 1 else ""}" mono muted small clip
+                  text "end of {r.text}{"  ·  tab for the next file" if not all_files and r.file < len($diff.files) - 1 else ""}" mono muted clip
                 else
                   text "⋯ {r.text}" if r.kind == "hunk" else r.text mono clip muted if i != $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1) accent if i == $diff.stops[stop].split_row - (0 if all_files else $diff.files[$diff.stops[stop].file].split_row + 1)

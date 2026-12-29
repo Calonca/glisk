@@ -28,18 +28,85 @@
     }
    ]
   },
+  "create_merge": {
+   "answer": true,
+   "steps": [
+    {
+     "cwd": "{dir}",
+     "run": [
+      "git",
+      "push",
+      "-u",
+      "{remote}",
+      "{branch}"
+     ]
+    },
+    {
+     "cwd": "{dir}",
+     "read": "text",
+     "run": [
+      "gh",
+      "pr",
+      "create",
+      "--base={base}",
+      "--head={branch}",
+      "--title={title}",
+      "--body={body}"
+     ]
+    },
+    {
+     "cwd": "{dir}",
+     "read": "text",
+     "run": [
+      "sh",
+      "-c",
+      "remote=$1 b=$2 how=$3 del=$4\nnote=\"$(git rev-parse --git-common-dir)/glisk-pr-$(printf %s \"$b\" | tr / _)\"\nrm -f \"$note\"\nhead=$(gh pr view \"$b\" --json headRefOid -q .headRefOid) || exit 1\nhow=$(gh repo view --json squashMergeAllowed,rebaseMergeAllowed --jq 'if .squashMergeAllowed then \"--squash\" elif .rebaseMergeAllowed then \"--rebase\" else \"--merge\" end') || how=--squash\nn=0\nuntil gh pr merge \"$b\" \"$how\"; do n=$((n+1)); [ $n -ge 5 ] && {{ echo \"the pull request is open, but GitHub did not merge it\" >&2; exit 1; }}; sleep 3; done\nif [ \"$del\" != delete ]; then echo \"merged; the branch is kept\"; exit 0; fi\nif gh api -X DELETE \"repos/{{owner}}/{{repo}}/git/refs/heads/$b\" >/dev/null 2>&1 || ! git ls-remote --exit-code --heads \"$remote\" \"$b\" >/dev/null 2>&1; then\n  git update-ref -d \"refs/remotes/$remote/$b\" 2>/dev/null; r=\"deleted on $remote\"\nelse r=\"still on $remote: deleting it failed\"; fi\nwt=$(git worktree list --porcelain | awk -v ref=\"branch refs/heads/$b\" '/^worktree /{{p=substr($0,10)}} $0==ref{{print p; exit}}')\nif ! git rev-parse --verify --quiet \"refs/heads/$b\" >/dev/null; then l=\"not here\"\nelif [ -n \"$wt\" ]; then l=\"kept here: checked out in $wt\"\nelif [ \"$(git rev-parse \"refs/heads/$b\")\" != \"$head\" ]; then l=\"kept here: it has commits the pull request lacks\"\nelif git branch -D \"$b\" >/dev/null 2>&1; then l=\"deleted here\"\nelse l=\"kept here: git could not delete it\"; fi\nprintf 'merged; the branch %s, %s\\n' \"$r\" \"$l\" | tee \"$note\"",
+      "sh",
+      "{remote}",
+      "{branch}",
+      "--squash",
+      "delete"
+     ]
+    }
+   ]
+  },
   "later": {
    "answer": true
   },
-  "show": {
+  "merge": {
    "cwd": "{dir}",
-   "into": "diff",
-   "read": "diff",
    "run": [
-    "git",
-    "diff",
-    "--patch",
-    "-M"
+    "sh",
+    "-c",
+    "remote=$1 b=$2 how=$3 del=$4\nnote=\"$(git rev-parse --git-common-dir)/glisk-pr-$(printf %s \"$b\" | tr / _)\"\nrm -f \"$note\"\nhead=$(gh pr view \"$b\" --json headRefOid -q .headRefOid) || exit 1\ngh pr merge \"$b\" \"$how\" || exit 1\nif [ \"$del\" != delete ]; then echo \"merged; the branch is kept\"; exit 0; fi\nif gh api -X DELETE \"repos/{{owner}}/{{repo}}/git/refs/heads/$b\" >/dev/null 2>&1 || ! git ls-remote --exit-code --heads \"$remote\" \"$b\" >/dev/null 2>&1; then\n  git update-ref -d \"refs/remotes/$remote/$b\" 2>/dev/null; r=\"deleted on $remote\"\nelse r=\"still on $remote: deleting it failed\"; fi\nwt=$(git worktree list --porcelain | awk -v ref=\"branch refs/heads/$b\" '/^worktree /{{p=substr($0,10)}} $0==ref{{print p; exit}}')\nif ! git rev-parse --verify --quiet \"refs/heads/$b\" >/dev/null; then l=\"not here\"\nelif [ -n \"$wt\" ]; then l=\"kept here: checked out in $wt\"\nelif [ \"$(git rev-parse \"refs/heads/$b\")\" != \"$head\" ]; then l=\"kept here: it has commits the pull request lacks\"\nelif git branch -D \"$b\" >/dev/null 2>&1; then l=\"deleted here\"\nelse l=\"kept here: git could not delete it\"; fi\nprintf 'merged; the branch %s, %s\\n' \"$r\" \"$l\" | tee \"$note\"",
+    "sh",
+    "{remote}",
+    "{branch}",
+    "--merge"
+   ]
+  },
+  "squash": {
+   "cwd": "{dir}",
+   "run": [
+    "sh",
+    "-c",
+    "remote=$1 b=$2 how=$3 del=$4\nnote=\"$(git rev-parse --git-common-dir)/glisk-pr-$(printf %s \"$b\" | tr / _)\"\nrm -f \"$note\"\nhead=$(gh pr view \"$b\" --json headRefOid -q .headRefOid) || exit 1\ngh pr merge \"$b\" \"$how\" || exit 1\nif [ \"$del\" != delete ]; then echo \"merged; the branch is kept\"; exit 0; fi\nif gh api -X DELETE \"repos/{{owner}}/{{repo}}/git/refs/heads/$b\" >/dev/null 2>&1 || ! git ls-remote --exit-code --heads \"$remote\" \"$b\" >/dev/null 2>&1; then\n  git update-ref -d \"refs/remotes/$remote/$b\" 2>/dev/null; r=\"deleted on $remote\"\nelse r=\"still on $remote: deleting it failed\"; fi\nwt=$(git worktree list --porcelain | awk -v ref=\"branch refs/heads/$b\" '/^worktree /{{p=substr($0,10)}} $0==ref{{print p; exit}}')\nif ! git rev-parse --verify --quiet \"refs/heads/$b\" >/dev/null; then l=\"not here\"\nelif [ -n \"$wt\" ]; then l=\"kept here: checked out in $wt\"\nelif [ \"$(git rev-parse \"refs/heads/$b\")\" != \"$head\" ]; then l=\"kept here: it has commits the pull request lacks\"\nelif git branch -D \"$b\" >/dev/null 2>&1; then l=\"deleted here\"\nelse l=\"kept here: git could not delete it\"; fi\nprintf 'merged; the branch %s, %s\\n' \"$r\" \"$l\" | tee \"$note\"",
+    "sh",
+    "{remote}",
+    "{branch}",
+    "--squash"
+   ]
+  },
+  "rebase": {
+   "cwd": "{dir}",
+   "run": [
+    "sh",
+    "-c",
+    "remote=$1 b=$2 how=$3 del=$4\nnote=\"$(git rev-parse --git-common-dir)/glisk-pr-$(printf %s \"$b\" | tr / _)\"\nrm -f \"$note\"\nhead=$(gh pr view \"$b\" --json headRefOid -q .headRefOid) || exit 1\ngh pr merge \"$b\" \"$how\" || exit 1\nif [ \"$del\" != delete ]; then echo \"merged; the branch is kept\"; exit 0; fi\nif gh api -X DELETE \"repos/{{owner}}/{{repo}}/git/refs/heads/$b\" >/dev/null 2>&1 || ! git ls-remote --exit-code --heads \"$remote\" \"$b\" >/dev/null 2>&1; then\n  git update-ref -d \"refs/remotes/$remote/$b\" 2>/dev/null; r=\"deleted on $remote\"\nelse r=\"still on $remote: deleting it failed\"; fi\nwt=$(git worktree list --porcelain | awk -v ref=\"branch refs/heads/$b\" '/^worktree /{{p=substr($0,10)}} $0==ref{{print p; exit}}')\nif ! git rev-parse --verify --quiet \"refs/heads/$b\" >/dev/null; then l=\"not here\"\nelif [ -n \"$wt\" ]; then l=\"kept here: checked out in $wt\"\nelif [ \"$(git rev-parse \"refs/heads/$b\")\" != \"$head\" ]; then l=\"kept here: it has commits the pull request lacks\"\nelif git branch -D \"$b\" >/dev/null 2>&1; then l=\"deleted here\"\nelse l=\"kept here: git could not delete it\"; fi\nprintf 'merged; the branch %s, %s\\n' \"$r\" \"$l\" | tee \"$note\"",
+    "sh",
+    "{remote}",
+    "{branch}",
+    "--rebase"
    ]
   }
  },
@@ -87,37 +154,18 @@
    "columns": [
     "hash",
     "time:number",
-    "subject"
+    "subject",
+    "body"
    ],
    "cwd": "{dir}",
    "or": [],
-   "read": "columns",
+   "read": "records",
    "run": [
     "git",
     "log",
-    "--format=%h%x09%ct%x09%s",
+    "-z",
+    "--format=%h%x09%ct%x09%s%x09%b",
     "{remote}/{base}..{branch}"
-   ]
-  },
-  "diff": {
-   "cwd": "{dir}",
-   "or": {
-    "added": 0,
-    "files": [],
-    "longest": 0,
-    "removed": 0,
-    "rows": [],
-    "split": [],
-    "stops": [],
-    "tree": []
-   },
-   "read": "diff",
-   "run": [
-    "git",
-    "diff",
-    "--patch",
-    "-M",
-    "{remote}/{base}...{branch}"
    ]
   },
   "graph": {
@@ -152,6 +200,69 @@
     "--quiet",
     "refs/remotes/{remote}/{branch}^{{commit}}"
    ]
+  },
+  "stat": {
+   "cwd": "{dir}",
+   "or": {
+    "added": 0,
+    "files": [],
+    "removed": 0
+   },
+   "read": "diff-stat",
+   "run": [
+    "git",
+    "diff",
+    "--raw",
+    "--numstat",
+    "-M",
+    "-z",
+    "--end-of-options",
+    "{remote}/{base}...{branch}",
+    "--"
+   ]
+  },
+  "pr": {
+   "cwd": "{dir}",
+   "or": {},
+   "read": "json",
+   "run": [
+    "gh",
+    "pr",
+    "view",
+    "{branch}",
+    "--json",
+    "url,number,state,mergeable,statusCheckRollup",
+    "--jq",
+    ". + {{running: ([.statusCheckRollup[]? | select(((.status // \"COMPLETED\") != \"COMPLETED\") or (.state // \"\") == \"PENDING\" or (.state // \"\") == \"EXPECTED\")] | length)}}"
+   ]
+  },
+  "repo": {
+   "cwd": "{dir}",
+   "or": {},
+   "read": "json",
+   "run": [
+    "gh",
+    "repo",
+    "view",
+    "--json",
+    "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+   ]
+  },
+  "merge_note": {
+   "cwd": "{dir}",
+   "or": "",
+   "read": "text",
+   "run": [
+    "sh",
+    "-c",
+    "cat \"$(git rev-parse --git-common-dir)/glisk-pr-$(printf %s \"$1\" | tr / _)\" 2>/dev/null || true",
+    "sh",
+    "{branch}"
+   ]
   }
+ },
+ "sooner": {
+  "every": 15,
+  "while": "pr.running"
  }
 }

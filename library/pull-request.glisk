@@ -1,17 +1,32 @@
 -- A pull request an agent asks to open: its title, the commits it will push (newest first) and
--- the description exactly as it will be sent, with answer buttons. Full screen it is a review, as
--- diff-js shows changes (the `diff-view` part: files on the left, the diff on the right): first
+-- the description exactly as it will be sent, with answer buttons. Full screen it is a review
+-- (`diff`, read by the host a file at a time: files on the left, the diff on the right): first
 -- all the commits together, then "previous" and "next" step through the stack one commit at a
--- time. "Create pull request" pushes the branch and opens the pull request, "Not yet" answers no.
+-- time; "Description" (or d) opens the description, or the commit's message, over the diff.
+-- "Create" pushes the branch and opens the pull request, "Create and merge" also
+-- merges it at once (squash, or the method the repository allows), "Not yet" answers no.
+-- Once the branch has an open pull request (`pr`, from gh), it says so, and beside Merge one line
+-- says what CI says ("CI running", "CI failed: names", "Ready to merge"; clicked, each check), and the
+-- buttons are "Open" (the person's browser) and "Merge": squash and merge (or the one method the
+-- repository allows), the remote branch deleted, the local one too unless a worktree has it
+-- checked out or it has commits the pull request lacks; merged, it says "Merged", what became of
+-- the branch, and the buttons go.
 -- Use it to ask the person before any pull request is opened.
 state picked = -1
+state desc = false
+-- the checks listed, under the CI line
+state ci_open = false
 column gap=8
+  let pr_state = $pr.state ?? ""
+  let checks = $pr.statusCheckRollup ?? []
+  let failing = len(filter(checks, (it.conclusion ?? "") == "FAILURE" or (it.conclusion ?? "") == "TIMED_OUT" or (it.conclusion ?? "") == "CANCELLED" or (it.conclusion ?? "") == "ACTION_REQUIRED" or (it.state ?? "") == "FAILURE" or (it.state ?? "") == "ERROR"))
+  let running = len(filter(checks, (it.status ?? "COMPLETED") != "COMPLETED" or (it.state ?? "") == "PENDING" or (it.state ?? "") == "EXPECTED"))
+  let failed_names = join(unique(map(filter(checks, (it.conclusion ?? "") == "FAILURE" or (it.conclusion ?? "") == "TIMED_OUT" or (it.conclusion ?? "") == "CANCELLED" or (it.conclusion ?? "") == "ACTION_REQUIRED" or (it.state ?? "") == "FAILURE" or (it.state ?? "") == "ERROR"), it.name ?? (it.context ?? "a check"))), ", ")
+  -- the line beside Merge: what the checks say, and whether GitHub can merge it
+  let ci = ("CI failed: {failed_names}" if failing > 0 else "CI running ({len(checks) - running} of {len(checks)} done)" if running > 0 else "Conflicts with {$remote}/{$base}" if ($pr.mergeable ?? "") == "CONFLICTING" else "Ready to merge" if ($pr.mergeable ?? "") == "MERGEABLE" else "Checking whether it can merge")
+  let ci_bad = failing > 0 or (running == 0 and ($pr.mergeable ?? "") == "CONFLICTING")
+  let ci_good = failing == 0 and running == 0 and ($pr.mergeable ?? "") == "MERGEABLE"
   if full
-    row gap=8
-      text $title class=title_3 fill clip
-      if $base_ok != "" and len($commits) > 0
-        button "Create pull request" on_click: run create
-      button "Not yet" on_click: run later
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
     if $base_ok != "" and $branch_ok == ""
@@ -19,25 +34,80 @@ column gap=8
     if $base_ok != "" and $branch_ok != "" and len($commits) == 0
       text "Nothing to push: {$branch} has no commits that {$remote}/{$base} lacks." muted white-space="normal"
     if len($commits) > 0
-      key "," "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1) == -1 else "{$commits[-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1].hash}^!")
-      key "." "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (len($commits) - 1 if picked == -1 else max(picked - 1, 0)) == -1 else "{$commits[len($commits) - 1 if picked == -1 else max(picked - 1, 0)].hash}^!")
+      let about = ($body if picked == -1 else trim($commits[picked].body))
+      key "," "previous commit" set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
+      key "." "next commit" set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
+      if about != ""
+        key "d" "description" set desc = not desc
+      if desc
+        key "escape" "close the description" set desc = false
       row gap=8
-        button "‹ previous" on_click: set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1) == -1 else "{$commits[-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1].hash}^!")
-        button "next ›" on_click: set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), stop = 0 run show ("{$remote}/{$base}...{$branch}" if (len($commits) - 1 if picked == -1 else max(picked - 1, 0)) == -1 else "{$commits[len($commits) - 1 if picked == -1 else max(picked - 1, 0)].hash}^!")
-        button "all commits" selected=(picked == -1) on_click: set picked = -1, stop = 0 run show "{$remote}/{$base}...{$branch}"
+        button "‹ previous" on_click: set picked = (-1 if picked <= -1 or picked >= len($commits) - 1 else picked + 1), desc = false
+        button "next ›" on_click: set picked = (len($commits) - 1 if picked == -1 else max(picked - 1, 0)), desc = false
+        button "all commits" selected=(picked == -1) on_click: set picked = -1, desc = false
+        -- (the description and a commit's message on lines of their own: each list keeps its scroll)
+        if picked == -1 and about != ""
+          popover (desc) on_click: set desc = false
+            button "Description" selected=(desc) on_click: set desc = not desc
+            column width=(min(width - 48, 760))
+              markdown about height=(max(120, min(height - 120, 40 + 22 * len(split(about, "\n")))))
+        if picked >= 0 and about != ""
+          popover (desc) on_click: set desc = false
+            button "Description" selected=(desc) on_click: set desc = not desc
+            column width=(min(width - 48, 760))
+              markdown about height=(max(120, min(height - 120, 40 + 22 * len(split(about, "\n")))))
         if picked >= 0
           text "{len($commits) - picked} of {len($commits)} · {$commits[picked].subject}" fill clip
           text $commits[picked].hash mono muted
         else
-          text "{"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" muted fill clip
-      use "diff-view"
+          text "{$title} · {"the commit" if len($commits) == 1 else "all {len($commits)} commits"} · {$remote}/{$base}..{$branch}" fill clip
+        if pr_state == "OPEN"
+          button "Open" on_click: run browse ($pr.url ?? "")
+          -- squash and merge, the branch deleted (else the one method the repository allows)
+          if $repo.squashMergeAllowed ?? true
+            button "Merge" on_click: run squash "delete"
+          else if $repo.rebaseMergeAllowed ?? false
+            button "Merge" on_click: run rebase "delete"
+          else
+            button "Merge" on_click: run merge "delete"
+          popover (ci_open) on_click: set ci_open = false
+            row gap=6 align-items="center" on_click: set ci_open = not ci_open
+              dot bad if ci_bad good if ci_good muted if not ci_bad and not ci_good
+              text ci bad if ci_bad good if ci_good muted if not ci_bad and not ci_good clip
+              text ("▴" if ci_open else "▾") muted small if len(checks) > 0
+            if len(checks) > 0
+              column gap=2 width=(min(width - 48, 420))
+                for c in checks
+                  let done = (c.status ?? "COMPLETED") == "COMPLETED" and (c.state ?? "") != "PENDING" and (c.state ?? "") != "EXPECTED"
+                  let bad = (c.conclusion ?? "") == "FAILURE" or (c.conclusion ?? "") == "TIMED_OUT" or (c.conclusion ?? "") == "CANCELLED" or (c.conclusion ?? "") == "ACTION_REQUIRED" or (c.state ?? "") == "FAILURE" or (c.state ?? "") == "ERROR"
+                  row gap=6
+                    dot bad if bad good if done and not bad muted if not done
+                    text (c.name ?? (c.context ?? "a check")) fill clip
+                    text (c.workflowName ?? "") muted small clip
+                    text ("running" if not done else "failed" if bad else lower(c.conclusion ?? (c.state ?? "passed"))) bad if bad good if done and not bad muted if not done small
+
+        else if pr_state == "MERGED"
+          chip "Merged" good
+        else
+          if $base_ok != ""
+            button "Create" on_click: run create
+            button "Create and merge" on_click: run create_merge
+          button "Not yet" on_click: run later
+      diff dir=$dir range=("{$remote}/{$base}...{$branch}" if picked == -1 else "{$commits[picked].hash}^!") files=($stat.files if picked == -1 else []) fill
+    else
+      row gap=8
+        text $title class=title_3 fill clip
+        if pr_state == "MERGED"
+          chip "Merged" good
+        else
+          button "Not yet" on_click: run later
   else
     text $title class=title_3 clip
     if $base_ok == ""
       text "There is no {$remote}/{$base} in this repository: fetch it, or name another base or remote." warn white-space="normal"
     if $base_ok != "" and $branch_ok == ""
       text "There is no branch {$branch} in this repository." warn white-space="normal"
-    if $base_ok != "" and $branch_ok != "" and len($commits) == 0
+    if $base_ok != "" and $branch_ok != "" and len($commits) == 0 and pr_state != "MERGED"
       text "Nothing to push: {$branch} has no commits that {$remote}/{$base} lacks." muted white-space="normal"
     if len($commits) > 0
       row gap=8
@@ -47,7 +117,7 @@ column gap=8
         else
           text "local only, {len($commits)} {"commit" if len($commits) == 1 else "commits"} to push into {$remote}/{$base}" class=subheadline muted fill clip
       column border-width=1 border-color="border" border-radius=10 padding-top=4 padding-bottom=4
-        list c, i in filter($graph, it.mark != "-") height=150 selected=(picked == i) on_click: set picked = i, stop = 0 run show "{c.hash}^!" expand
+        list c, i in filter($graph, it.mark != "-") height=150 selected=(picked == i) on_click: set picked = i expand
           row gap=8
             dot accent rail
             text c.subject fill clip
@@ -62,10 +132,42 @@ column gap=8
         row gap=6 flex-wrap="wrap"
           for r in filter(split(replace(replace(c.refs, "tag: ", ""), "HEAD -> ", ""), ", "), starts(it, "refs/") and not ends(it, "/HEAD"))
             chip replace(replace(replace(r, "refs/remotes/", "⇅ "), "refs/tags/", "⚑ "), "refs/heads/", "") good if starts(r, "refs/remotes/") warn if starts(r, "refs/tags/") muted if starts(r, "refs/heads/")
-    text $body white-space="normal"
+    markdown $body
+    if pr_state == "OPEN" or pr_state == "MERGED"
+      row gap=8
+        chip ("Merged" if pr_state == "MERGED" else "Open · #{$pr.number ?? ""}") good if pr_state == "MERGED" accent if pr_state == "OPEN"
+        if pr_state == "MERGED"
+          text ($merge_note if $merge_note != "" else "{$branch}: {"still on" if $pushed != "" else "not on"} {$remote}, {"kept here" if $branch_ok != "" else "not here"}") muted class=subheadline fill white-space="normal"
     row gap=8 flex-wrap="wrap"
-      if $base_ok != "" and len($commits) > 0
-        button "Create pull request" on_click: run create
-      button "Not yet" on_click: run later
+      if pr_state == "OPEN"
+        button "Open" on_click: run browse ($pr.url ?? "")
+        -- squash and merge, the branch deleted (else the one method the repository allows)
+        if $repo.squashMergeAllowed ?? true
+          button "Merge" on_click: run squash "delete"
+        else if $repo.rebaseMergeAllowed ?? false
+          button "Merge" on_click: run rebase "delete"
+        else
+          button "Merge" on_click: run merge "delete"
+        popover (ci_open) on_click: set ci_open = false
+          row gap=6 align-items="center" on_click: set ci_open = not ci_open
+            dot bad if ci_bad good if ci_good muted if not ci_bad and not ci_good
+            text ci bad if ci_bad good if ci_good muted if not ci_bad and not ci_good clip
+            text ("▴" if ci_open else "▾") muted small if len(checks) > 0
+          if len(checks) > 0
+            column gap=2 width=(min(width - 48, 420))
+              for c in checks
+                let done = (c.status ?? "COMPLETED") == "COMPLETED" and (c.state ?? "") != "PENDING" and (c.state ?? "") != "EXPECTED"
+                let bad = (c.conclusion ?? "") == "FAILURE" or (c.conclusion ?? "") == "TIMED_OUT" or (c.conclusion ?? "") == "CANCELLED" or (c.conclusion ?? "") == "ACTION_REQUIRED" or (c.state ?? "") == "FAILURE" or (c.state ?? "") == "ERROR"
+                row gap=6
+                  dot bad if bad good if done and not bad muted if not done
+                  text (c.name ?? (c.context ?? "a check")) fill clip
+                  text (c.workflowName ?? "") muted small clip
+                  text ("running" if not done else "failed" if bad else lower(c.conclusion ?? (c.state ?? "passed"))) bad if bad good if done and not bad muted if not done small
+
+      else if pr_state != "MERGED"
+        if $base_ok != "" and len($commits) > 0
+          button "Create" on_click: run create
+          button "Create and merge" on_click: run create_merge
+        button "Not yet" on_click: run later
       if len($commits) > 0
-        button "Review changes" on_click: set picked = -1, stop = 0 run show "{$remote}/{$base}...{$branch}" expand
+        button "Review changes" on_click: set picked = -1 expand

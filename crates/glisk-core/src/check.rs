@@ -422,6 +422,7 @@ fn mentions(e: &Elem, name: &str) -> bool {
             all.extend(args.iter());
             click_exprs(click, &mut all);
         }
+        Kind::Diff { args } => all.extend(args.iter().map(|a| &a.1)),
         _ => {}
     }
     all.iter().any(|x| ex(x, name))
@@ -642,6 +643,31 @@ impl Checker<'_> {
                 }
             }
             Kind::Dot => {}
+            Kind::Diff { args } => {
+                let has = |n: &str| args.iter().any(|a| a.0 == n);
+                for (name, x) in args {
+                    let want = match name.as_str() {
+                        "files" => K::List,
+                        "side" | "wrap" | "all" => K::Bool,
+                        _ => K::Text,
+                    };
+                    self.expr(x, want);
+                }
+                if !has("dir") {
+                    self.err(e.at, "a diff names its repository's folder: `diff dir=$dir range=\"main...HEAD\"`");
+                }
+                match (has("range"), has("base")) {
+                    (true, true) => self.err(e.at, "a diff takes `range=` or `base=` (with `head=`), not both"),
+                    (false, false) => self.err(e.at, "a diff takes what it compares: `range=\"main...HEAD\"`, or `base=\"main\"` (the working tree against it) with `head=` for a commit"),
+                    _ => {}
+                }
+                if has("head") && !has("base") {
+                    self.err(e.at, "`head=` goes with `base=`: the commits compared are `base` and `head`");
+                }
+                if self.in_canvas {
+                    self.err(e.at, "a diff in a canvas: put it beside the canvas");
+                }
+            }
             Kind::Canvas if p.rows => {
                 self.err(e.at, "a canvas with `layer=\"behind\"` is drawn behind a list's rows: put it right under the `list` line, beside the row");
                 return;
@@ -904,6 +930,9 @@ impl Checker<'_> {
                 if action == "refresh" && !args.is_empty() {
                     self.err(*at, "`refresh` takes no values: it runs the widget's source again");
                 }
+                if action == "browse" && args.len() != 1 {
+                    self.err(*at, "`browse` takes one value: the web address the host opens in the person's browser");
+                }
                 for a in args {
                     self.expr(a, K::Unknown); // a record or list goes as its JSON (a state saved whole)
                 }
@@ -928,6 +957,7 @@ impl Checker<'_> {
             Kind::Text(_) if !e.props.link.is_empty() && !e.props.md.written() => Some("a text's click in a list's row: rows are clicked as a whole; give the row the click (an `md` text's links can have one: `text b.text md wrap on url = link`)"),
             Kind::Image(_) if e.props.pan => Some("an image that pans in a list's row: a drag there scrolls the list; put it outside the list (a detail under it)"),
             Kind::Popover { .. } => Some("a popover in a list's row: rows are one line each; put it above the list"),
+            Kind::Diff { .. } => Some("a diff in a list's row: it scrolls on its own; put it outside the list (full screen, under it)"),
             Kind::Row | Kind::Column | Kind::Stack if !e.props.link.is_empty() => Some("a clicked row, column or stack in a list's row: the row is clicked as a whole; give the list the click, or use a button"),
             _ => None,
         };
@@ -1511,13 +1541,18 @@ impl Checker<'_> {
             }
             // a number from 0 to 1 that depends only on its value (`random(floor(now / 3))`)
             // a Markdown text's lines as rows to draw (`list b in md_blocks($lines)`)
-            ("md_blocks", 1 | 2) => {
-                if let Some(w) = args.get(1) {
-                    self.expr(w, K::Bool);
-                }
-                let (_, item) = list_ty(self, &args[0]);
-                if let Some(Local::Item(p)) = item {
-                    self.constrain(&p, K::Text, args[0].at);
+            // (`md_doc(text)`: a whole Markdown text's blocks, as `markdown` draws them)
+            ("md_blocks", 1 | 2) | ("md_doc", 1) => {
+                if name == "md_doc" {
+                    self.expr(&args[0], K::Scalar);
+                } else {
+                    if let Some(w) = args.get(1) {
+                        self.expr(w, K::Bool);
+                    }
+                    let (_, item) = list_ty(self, &args[0]);
+                    if let Some(Local::Item(p)) = item {
+                        self.constrain(&p, K::Text, args[0].at);
+                    }
                 }
                 let k = |k: K| Ty::K(k);
                 let row = Ty::Rec(

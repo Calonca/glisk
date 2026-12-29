@@ -9,6 +9,7 @@
 //   timing   log the time from a click to the new render (for measuring)
 //   tree     a shown tree already made (`glisk herdr ... > tree.json`): drawn without the program
 // props().dir (set by the mod bench) is a folder whose glisk.json holds the same keys.
+// props().picture is a picture to show large, alone (a dialog render.js opens for a clicked one).
 // props() {dir, glisk, state} (a mod bench: a test host that runs this file on its own): the
 // run folder is a library of one widget, `mod`; the glisk program runs there with it as its
 // library (the package's relative paths are the run's), its source again every `every` seconds;
@@ -37,10 +38,10 @@
 // full screen all of them, else only the arrows and page keys. A host with an agent (facts)
 // passes its own onSend to renderTree.
 
-import { View, div } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, VirtualListScrollHandle } from "gpui-base";
-import { exec, props, readTextFile, writeTextFile, theme, appHome, checking, settings } from "herdr";
-import { CanvasView, ownCanvas, userMoved, userMoves, toEnd, renderTree, rowsWanted, handleKey, tabTo, syncLists, syncInputs, followedAtEnd, listEnds, noteFollowEnds, findNode, clickNode, dragRoot, dragPreview, dragging, cancelDrag } from "./render.js";
+import { exec, props, closeOverlay, setShared, readTextFile, writeTextFile, theme, appHome, checking, settings, home } from "herdr";
+import { DiffView, DiffCtrl, findDiff, showPicture, CanvasView, ownCanvas, userMoved, userMoves, toEnd, pictureView, renderTree, rowsWanted, handleKey, tabTo, syncLists, syncInputs, followedAtEnd, listEnds, noteFollowEnds, findNode, clickNode, dragRoot, dragPreview, dragging, cancelDrag } from "./render.js";
 import { bind, warmUp, states, keptStates, forgetUnfinished } from "./rt.js";
 
 // the machine's zone at a time, in seconds east of UTC (`local(t)`)
@@ -106,6 +107,14 @@ export default class Glisk extends View {
     this.busy = new Set();
     this.full = false;
     this.focus = cx.focus_handle();
+    // a clicked picture shown large (render.js showLarge): this view is that dialog, no widget
+    this.picture = props()?.picture ?? null;
+    if (this.picture) {
+      this.openedAt = Date.now();
+      // (the keyboard, for Escape: the widget behind keeps it otherwise)
+      cx.timer.after(1, () => this.focus.focus());
+      return;
+    }
     bindTab(cx);
     // a scroll handle per list, made outside render and kept across trees
     this.handles = new Map();
@@ -394,6 +403,7 @@ export default class Glisk extends View {
       };
       walk(this.tree);
       this.syncCanvases(cx);
+      this.syncDiffs(cx);
       syncInputs(this.tree, this.inputs, this.treeOpts(), cx);
       syncLists(this.tree, this.treeOpts(), { again, later: (fn) => cx.timer.after(20, (cx) => { fn(cx); cx.notify(); }) });
       this.endsSoon(cx);
@@ -616,6 +626,12 @@ export default class Glisk extends View {
   // any other is the package's, run through `glisk act`; then the data is fetched again.
   run(action, args, id, cx) {
     console.log(`glisk: run ${action} ${JSON.stringify(args)} from ${id}`);
+    // `browse URL`: a web address opened in the person's browser, here (never on the space's machine)
+    if (action === "browse") {
+      const url = String(args?.[0] ?? "");
+      if (/^https?:\/\//i.test(url)) cx.open_url(url);
+      return;
+    }
     if (this.opts?.timing) this.clickAt = Date.now();
     this.busy.add(id);
     cx.notify();
@@ -903,13 +919,64 @@ export default class Glisk extends View {
     }
   }
 
+  // Each diff in the tree as a view of its own (DiffView: it reads git and draws itself), with
+  // the controller its keys go to; kept while a diff of that id is shown, told when its values
+  // (what it compares, the file asked for) change.
+  syncDiffs(cx) {
+    const views = (this.diffViews ??= new Map());
+    const seen = new Set();
+    const opts = {
+      machine: null, homeOf: () => home(), icon: this.iconPath(), timing: !!this.opts?.timing,
+      picture: (path, cx) => showPicture(path, this.treeOpts(), cx),
+    };
+    const walk = (n) => {
+      if (n.k === "diff") {
+        seen.add(n.id);
+        const v = views.get(n.id);
+        const { id, css, ...own } = n;
+        const text = JSON.stringify(own);
+        try {
+          if (!v) {
+            const ctrl = new DiffCtrl();
+            views.set(n.id, { entity: cx.new(DiffView, { n, ctrl, opts }), ctrl, text });
+          } else if (v.text !== text) {
+            v.text = text;
+            v.entity.set_props({ n, ctrl: v.ctrl, opts });
+          }
+        } catch (e) {
+          console.log(`glisk: diff view ${n.id}: ${e?.message ?? e}`);
+        }
+        return;
+      }
+      if (n.k !== "list") (n.kids ?? []).forEach(walk);
+    };
+    if (this.tree) walk(this.tree);
+    for (const [id, v] of views) if (!seen.has(id)) {
+      v.ctrl.dispose();
+      v.entity.release();
+      views.delete(id);
+    }
+  }
+
+  // Where the icons are: the mod bench serves them from its run folder, Herdr from this mod's.
+  iconPath() {
+    return this.bench ? (name) => `bench/icons/${name}.svg` : this.runDir ? (name) => `mods/bench/icons/${name}.svg` : undefined;
+  }
+
   // What renderTree and the key helpers are given.
   treeOpts() {
     return {
       onSet: (s, v, cx) => this.set(s, v, cx), onSets: (sets, cx) => this.setMany(sets, cx), onSend: (m, id) => console.log(`glisk: send ${JSON.stringify(m)} from ${id}`),
       onRun: (action, args, id, cx) => this.run(action, args, id, cx), onExpand: (_id, cx) => { if (!this.full && !this.runDir) this.expand(cx); },
       busy: (id) => this.busy.has(id), full: this.full, listHandle: (id) => this.handles.get(id),
+      viewer: this.bench || this.runDir ? "bench" : "glisk",
+      onViewerClose: () => {
+        const f = this.inputs?.focused ? this.inputs.get(this.inputs.focused)?.input : null;
+        if (f) f.focus(); else this.focus.focus();
+      },
       canvasView: (n) => this.canvasViews?.get(n.id)?.entity ?? null,
+      diffView: (n) => this.diffViews?.get(n.id)?.entity ?? null,
+      diffCtrl: (id) => this.diffViews?.get(id)?.ctrl ?? null,
       inputs: this.inputs, pans: this.pans, views: this.views, form: this.form, room: true, onDrop: (list, dragged, place, cx) => this.dropped(list, dragged, place, cx),
       // `statesOnly` while a bar is dragged: its run or send waits for the release
       fresh: (n) => this.fresh(n),
@@ -953,8 +1020,11 @@ export default class Glisk extends View {
       cx.stop_propagation();
       return cx.notify();
     }
-    // Tab and Shift+Tab: the next text box or list (unless the widget declares Tab)
-    if (e.key === "tab" && !(this.tree?.keys ?? []).some((k) => k.key === (e.modifiers?.shift ? "shift-tab" : "tab"))) {
+    // Tab and Shift+Tab: the next text box or list (unless the widget declares Tab, or a diff
+    // takes it: its next file)
+    const diff = this.inputs.focused ? null : findDiff(this.tree);
+    const diffTab = diff && this.diffViews?.get(diff.id)?.ctrl.takesTab();
+    if (e.key === "tab" && !diffTab && !(this.tree?.keys ?? []).some((k) => k.key === (e.modifiers?.shift ? "shift-tab" : "tab"))) {
       const to = tabTo(this.tree, this.treeOpts(), this.inputs, e.modifiers?.shift ? -1 : 1, cx);
       if (to) {
         if (!to.input) this.focus.focus();
@@ -975,14 +1045,48 @@ export default class Glisk extends View {
       this.expand(cx);
       return cx.stop_propagation();
     }
-    if (handleKey(this.tree, e, this.treeOpts(), cx, { full: this.full })) {
+    // (a key the diff took draws only its view again, not the widget)
+    const t0 = Date.now(), o = this.treeOpts();
+    let byDiff = false;
+    const ctrlOf = o.diffCtrl;
+    o.diffCtrl = (id) => {
+      const c = ctrlOf(id);
+      return c && { handleKey: (...a) => (byDiff = c.handleKey(...a)) };
+    };
+    if (handleKey(this.tree, e, o, cx, { full: this.full })) {
       console.log(`glisk: key ${e.keystroke}`);
       cx.stop_propagation();
-      cx.notify();
+      if (!byDiff) cx.notify();
+      else if (this.opts?.timing) console.log(`glisk: diff key ${e.keystroke} handled in ${Date.now() - t0} ms`);
     }
   }
 
+  // Runs when the dialog closes (Escape, press beside the picture, or dimmed backdrop): tell the
+  // opener so it can take the keyboard back.
+  async close() {
+    if (this.picture) setShared("glisk:picture:closed", props()?.overlay ?? Date.now());
+  }
+
+  // The picture alone, fitted; its size in pixels is read by drawing it once, unseen, at its own
+  // size. A press beside it closes it (not the second press of the double click that opened it).
+  renderPicture() {
+    const opts = { form: this.form, views: this.views, onBeside: () => { if (Date.now() - this.openedAt > 400) closeOverlay(props().overlay); } };
+    const root = v_flex().size_full().relative().overflow_hidden().track_focus(this.focus).on_key_down((e, cx) => {
+      if (e.key !== "escape") return;
+      cx.stop_propagation();
+      closeOverlay(props().overlay);
+    });
+    if (this.pixels) return root.child(pictureView(this.picture, this.pixels, opts));
+    return root.child(div().absolute().top(0).left(0).opacity(0).child(image(this.picture)).on_size_change((s, cx) => {
+      if (!(s.width > 0 && s.height > 0)) return;
+      const z = Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1;
+      this.pixels = [s.width / z, s.height / z];
+      cx.notify();
+    }));
+  }
+
   render(cx) {
+    if (this.picture) return this.renderPicture();
     if (this.clickAt && this.treeMs != null) {
       console.log(`glisk: click to new tree ${this.treeMs} ms, to render ${Date.now() - this.clickAt} ms`);
       this.clickAt = null;
@@ -999,10 +1103,10 @@ export default class Glisk extends View {
     if (this.error) return root.child(div().text_size(13).text_color(t.muted).child(this.error));
     if (!this.tree) return root;
     root = dragRoot(root, this.treeOpts());
-    const image = (p) => (p.startsWith("/") ? this.cached?.get(p) ?? p : this.bench ? `bench/data/${p}` : p);
+    const picture = (p) => (p.startsWith("/") ? this.cached?.get(p) ?? p : this.bench ? `bench/data/${p}` : p);
     // the mod bench serves the icons from its run folder, Herdr from this mod's folder
-    const icon = this.bench ? (name) => `bench/icons/${name}.svg` : this.runDir ? (name) => `mods/bench/icons/${name}.svg` : undefined;
-    const tree = renderTree(this.tree, { ...this.treeOpts(), image, icon, cx, width: this.width > 0 ? this.width : undefined });
+    const icon = this.iconPath();
+    const tree = renderTree(this.tree, { ...this.treeOpts(), image: picture, icon, cx, width: this.width > 0 ? this.width : undefined });
     // a tree not finished yet (a search's rows so far): a thin line in the top padding says more
     // is coming, so a partial count is not read as the answer
     if (this.tree.unfinished) root = root.relative().child(div().absolute().top(5).left(12).right(12).h(2).rounded(1).bg(t.accent));

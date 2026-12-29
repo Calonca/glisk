@@ -55,6 +55,9 @@ jobs:
       - name: Page keys test
         run: node page-keys-test.mjs
 
+      - name: Diff view test
+        run: node diff-test.mjs
+
       - name: List room test
         run: node list-room-test.mjs
 

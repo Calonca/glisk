@@ -54,7 +54,7 @@ fn conflicting_uses_name_both_places() {
 
 #[test]
 fn errors_have_line_and_column() {
-    assert_eq!(first_error("column\n  imge $p\n"), "2:3 no element `imge` (did you mean `image`?): there are text, image, row, column, stack, bar, chart, button, toggle, chip, icon, dot, for, list, key, use, if, canvas, popover, rect, circle, line, path, poly, label");
+    assert_eq!(first_error("column\n  imge $p\n"), "2:3 no element `imge` (did you mean `image`?): there are text, image, row, column, stack, bar, chart, button, toggle, chip, icon, dot, for, list, key, use, if, canvas, popover, diff, markdown, rect, circle, line, path, poly, label");
     assert!(first_error("text $a strng\n").starts_with("1:9 no property `strng` (did you mean `strong`?)"));
     assert!(first_error("text $a gap 4\n").starts_with("1:9 `gap N` is written `gap=N`"));
     assert!(first_error("text $a gap=4\n").starts_with("1:9 `gap` is for rows and columns, not `text`"), "{}", first_error("text $a gap=4\n"));
@@ -65,7 +65,7 @@ fn errors_have_line_and_column() {
     assert_eq!(first_error("column\n\ttext $a\n"), "2:1 a tab: use spaces");
     assert_eq!(first_error("bar $a +\n"), "1:9 a value is expected, but the line ends");
     assert_eq!(first_error("if $a = 1\n  text $b\n"), "1:7 `=` sets a state (in `on`); to compare, write `==`");
-    assert_eq!(first_error("text foo($a)\n"), "1:6 no function `foo`: there are len, sum, max, min, round, when, past, starts, slice, take, skip, reverse, unique, sort, filter, count, index, group, flatten, walk, keys, entries, has, split, join, ends, contains, lower, upper, trim, string, number, replace, substring, pad, date, day, clock, weekday, days, map, merge, concat, random, local, measure, fit, by, floor, ceil, justify, md_blocks, get, abs, sqrt, mark, lanes, fixed, pack");
+    assert_eq!(first_error("text foo($a)\n"), "1:6 no function `foo`: there are len, sum, max, min, round, when, past, starts, slice, take, skip, reverse, unique, sort, filter, count, index, group, flatten, walk, keys, entries, has, split, join, ends, contains, lower, upper, trim, string, number, replace, substring, pad, date, day, clock, weekday, days, map, merge, concat, random, local, measure, fit, by, floor, ceil, justify, md_blocks, md_doc, get, abs, sqrt, mark, lanes, fixed, pack");
 }
 
 #[test]
@@ -691,6 +691,10 @@ fn plans_and_builds_for_a_host() {
     let j = Package::from_value(&json(r#"{"run":{"log":{"run":["cat","log"],"read":"jsonl"}}}"#).unwrap()).unwrap();
     assert_eq!(j.build_source(&Default::default(), &[out(0, "{\"level\":\"warn\",\"msg\":\"frost\"}\n\n[1,2]\n{oops\n\"tail\"")], None).unwrap().to_json(), r#"{"log":[{"level":"warn","msg":"frost"},[1,2],{"error":"a key in quotes is expected","line":4},"tail"]}"#);
     assert_eq!(Package::from_value(&j.to_value()).unwrap(), j);
+    // records: each ends with a NUL (`git log -z`), so the last column keeps its lines and tabs
+    let rc = Package::from_value(&json(r#"{"run":{"log":{"run":["git","log","-z"],"read":"records","columns":["hash","body"]}}}"#).unwrap()).unwrap();
+    assert_eq!(rc.build_source(&Default::default(), &[out(0, "a1\tline one\n\tand two\n\0\nb2\t\0")], None).unwrap().to_json(), r#"{"log":[{"body":"line one\n\tand two","hash":"a1"},{"body":"","hash":"b2"}]}"#);
+    assert_eq!(Package::from_value(&rc.to_value()).unwrap(), rc);
     // an action: the button's values go after the last step's words
     assert_eq!(p.plan_action("show", &["a1".into()], &vals).unwrap()[0].run, ["git", "show", "a1"]);
     assert!(p.plan_action("show", &["--output=/tmp/x".into()], &vals).unwrap_err().contains("may not become an option"));
@@ -708,7 +712,7 @@ fn plans_and_builds_for_a_host() {
         (r#"{"actions":{"a":{"run":["x"],"data":true,"into":"d"}}}"#, "not both"),
         (r#"{"actions":{"a":{"answer":true,"into":"d"}}}"#, "it runs none"),
         (r#"{"actions":{"a":{"steps":[["x"],["y"]],"read":"text"}}}"#, "go in each step"),
-        (r#"{"run":{"run":["x"],"read":"csv"}}"#, "json, jsonl, text, lines, columns, diff or paths"),
+        (r#"{"run":{"run":["x"],"read":"csv"}}"#, "json, jsonl, text, lines, columns, records, diff, diff-stat or paths"),
         (r#"{"run":{"run":["x"],"read":"columns"}}"#, "needs \"columns\""),
         (r#"{"run":{"run":["x"],"read":"columns","columns":["a b"]}}"#, "is not a name"),
     ] {
@@ -1315,7 +1319,7 @@ fn stack_overlays_children_at_the_first_childs_size() {
     let data = json(r#"{"days":["16","17","18","19","20","21","22"]}"#).unwrap();
     let src = "state sel = \"\"\ncolumn gap=0\n  stack\n    row gap=0 height=60\n      for d in $days\n        column fill on_click: set sel = d\n          text d small\n    column gap=2 padding-top=18\n      row gap=0 height=14\n        text \"Long event\" small clip flex=3 min-width=0 background-color=\"accent\"\n        row flex=4 min-width=0\n";
     let ir = glisk::ir::widget(&glisk::compile(src).unwrap()).to_json();
-    assert!(ir.contains("\"glisk_ir\":35"), "{ir}");
+    assert!(ir.contains("\"glisk_ir\":36"), "{ir}");
     assert!(ir.contains("\"k\":\"stack\""), "{ir}");
     let prepared = prepare(src, &data, &Value::Null).unwrap();
     let l = glisk::layout::layout(&prepared.tree, 350.0, 200.0);
@@ -1371,4 +1375,65 @@ fn a_list_keeps_states_to_its_rows_in_view() {
         let e = compile(bad).err().unwrap_or_else(|| panic!("{bad} compiled"));
         assert!(format!("{e:?}").contains(why), "{bad}: {e:?}");
     }
+}
+
+#[test]
+fn diff_stat_reads_raw_and_numstat() {
+    // `git diff --raw --numstat -M -z`: the raw records, then the counts (a rename's path is
+    // empty there, its two paths after it; a binary file's counts are `-`)
+    let out = ":100644 100644 aaa bbb M\0src/a.rs\0:000000 100644 000 ccc A\0new.txt\0:100644 100644 ddd eee R087\0old/name.rs\0new/name.rs\0:100644 100644 f1 f2 M\0logo.png\0\
+               3\t1\tsrc/a.rs\0" ;
+    let out = format!("{out}2\t0\tnew.txt\05\t4\t\0old/name.rs\0new/name.rs\0-\t-\tlogo.png\0");
+    let v = glisk::diff::parse_stat(&out);
+    assert_eq!(
+        v.to_json(),
+        r#"{"added":10,"files":[{"added":3,"binary":false,"old_path":"","path":"src/a.rs","removed":1,"status":"M"},{"added":2,"binary":false,"old_path":"","path":"new.txt","removed":0,"status":"A"},{"added":5,"binary":false,"old_path":"old/name.rs","path":"new/name.rs","removed":4,"status":"R"},{"added":0,"binary":true,"old_path":"","path":"logo.png","removed":0,"status":"M"}],"removed":5}"#
+    );
+    assert_eq!(glisk::diff::parse_stat("").to_json(), r#"{"added":0,"files":[],"removed":0}"#);
+}
+
+#[test]
+fn a_diff_names_what_it_compares() {
+    let ok = "diff dir=$dir range=$range file=\"a.rs\" files=$files side=true fill\n";
+    assert!(errors(ok).is_empty(), "{:?}", errors(ok));
+    assert!(errors("diff dir=$dir base=\"main\" head=\"feature\" wrap=false all=true height=300\n").is_empty());
+    assert!(errors("diff dir=$dir base=\"main\"\n").is_empty());
+    assert!(first_error("diff range=\"a...b\"\n").contains("names its repository's folder"));
+    assert!(first_error("diff dir=$dir\n").contains("takes what it compares"));
+    assert!(first_error("diff dir=$dir range=\"a..b\" base=\"a\"\n").contains("not both"));
+    assert!(first_error("diff dir=$dir range=\"a..b\" head=\"b\"\n").contains("`head=` goes with `base=`"));
+    assert!(first_error("diff dir=$dir range=\"x\" range=\"y\"\n").contains("given twice"));
+    assert!(first_error("diff dir=$dir range=\"x\"\n  text \"a\"\n").contains("`diff` has no children"));
+    assert!(first_error("list f in $fs\n  diff dir=$dir range=f\n").contains("a diff in a list's row"));
+    // the data's form: files a list, the toggles true/false
+    assert_eq!(shape("diff dir=$dir range=$r files=$fs side=$s\n"), "dir: text\nfs: a list\nr: text\ns: true/false\n");
+}
+
+#[test]
+fn markdown_is_a_column_of_its_blocks() {
+    let src = "state url = \"\"\ncolumn\n  markdown $body on_click: set url = ev.url\n  text url\n";
+    assert!(errors(src).is_empty(), "{:?}", errors(src));
+    assert_eq!(shape("markdown $body\n"), "body: text or a number\n");
+    let p = prepare(src, &Value::obj(vec![("body", Value::s("# Title\n\nSome **bold**\ntext\n\n- a\n- b\n\n```\nlet x\n```\n**open"))]), &Value::Null).unwrap();
+    let t = glisk::text::render(&p.tree, 60, false);
+    for part in ["Title", "Some bold text", "• a", "• b", "let x", "**open"] {
+        assert!(t.contains(part), "{part} in:\n{t}");
+    }
+    // in a list's row it is drawn too; it takes a column's properties and no children
+    assert!(errors("list r in $rows\n  markdown r.body\n").is_empty(), "{:?}", errors("list r in $rows\n  markdown r.body\n"));
+    assert!(errors("markdown $b gap=10 width=200 padding=4\n").is_empty());
+    assert!(first_error("markdown $b\n  text \"a\"\n").contains("`markdown` has no children"));
+    assert!(first_error("markdown\n").contains("a value is expected"));
+}
+
+#[test]
+fn bold_and_code_wrap_at_their_own_width() {
+    let lines = |t: &str| {
+        let src = "list r in $rows\n  text r md white-space=\"normal\"\n";
+        let data = Value::obj(vec![("rows", Value::List(vec![Value::s(t)]))]);
+        let env = glisk::bind::Env { width: Some(260.0), ..Default::default() };
+        glisk::prepare_env(src, &data, &Value::Null, env).unwrap().tree.to_value().to_json().matches("\\n").count()
+    };
+    let words = "illicit little lilt ".repeat(6);
+    assert!(lines(&format!("`{}`", words.trim())) > lines(words.trim()));
 }

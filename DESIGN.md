@@ -34,6 +34,10 @@ text <value> [strong|muted|big|small|good|bad|warn|accent|mono|right|strike] [wi
                                     with its list's sideways scroll
      [md [on_click: …]]             md: inline markdown (bold, italic, `code`, ~~strike~~, links);
                                     on_click: what a link does, `ev.url` its url
+markdown <value> [on_click: …]   a whole Markdown text (a pull request's body): headings,
+                                paragraphs, lists, quotes, code blocks, tables; on_click: what a
+                                link does, `ev.url` its url; otherwise a column's properties;
+                                height=N: N tall, scrolled when longer
 image <path> [width=N] [height=N] [pan]   pan: as wide as its place (or its width), 240 tall
                                 (or its height), the picture fitted; dragged it pans, the wheel
                                 zooms about the pointer (fit to 8×), a double click fits
@@ -399,11 +403,15 @@ list t, i in items
   as they are), and `\*` keeps a mark literal. A link is drawn in the accent, underlined; it does
   the text's `on_click` with `ev.url` its url (`text line md white-space="normal" on_click: run
   open ev.url`, `on_click: set url = ev.url`), and without a hook it is only drawn; glisk itself never opens anything. Block markdown (headings,
-  lists, quotes) goes line by line: `if starts(line, "## ")`. Not inside one text: headings, lists,
+  lists, quotes) is the `markdown` element. Not inside one text: headings, lists,
   tables, images, raw HTML (literal). A link's click is not allowed in a list's row (the row is
   clicked as a whole; its marks are drawn there).
 - **Thumbnails**: `image p.path width=(cw) height=(h) on_click: set pick = i` is clicked as a button is, also
   inside a list's row (a grid of pictures in one row: each finds its own click). Not with `pan`.
+- **Any picture is shown large when clicked**, without asking: an `image` with no `on_click` (and
+  not inside a row, column, stack or list row that has one, whose click it is) opens over
+  everything: the wheel zooms about the pointer, a drag pans, a double click fits (or, from
+  fitted in Herdr, shows its own pixels), Escape or a click beside it closes. A terminal has none.
 - **A picture to look into**: `image "images/{$pics[picked]}" pan height=400` (a gallery's
   big view). The host keeps the view by the image and its picture, so the next picture starts
   fitted, and never lets an edge into the box. Not in a list's row (a drag there scrolls the
@@ -567,6 +575,12 @@ list t, i in items
   `lang` its info, so `text b.text mono code=b.lang`), table (`cells`; `header` on the row over
   `|---|`), rule, blank. Each row is drawn by its kind with `if b.kind == "heading"` / `else if …`.
   `code=` takes a file name or a language's name (`py`, `python`, `rust`, `sh`).
+- **A whole Markdown text**: `markdown $body` draws it: a column of the elements its blocks are
+  (a `for` over `md_doc($body)`, its texts `md`), so a host binds, measures and draws it as any
+  other; given a `height`, a list of its blocks that scrolls. A popover with a child given a
+  `width` is as wide as that child (a long text read in it). A paragraph's lines are one, a blank line parts two; a mark or a fence that never closes
+  is shown as it is. `md_doc(text)` gives the blocks `md_blocks(lines, true)` does, from one text,
+  to draw them another way.
 - **Notes (a Markdown file)**: `md_blocks($lines, true)`, a block a row: a code block as one
   block (`lines`) and a table as one (`rows`: `{cells, header}`, `align` per column from its
   `|:--|:-:|--:|` line), each in its own `row overflow-x="auto"`, so a long line or a wide table scrolls
@@ -956,9 +970,9 @@ passes may not either: a value never becomes an option of the program (`--branch
 is refused). The values are also in the data under their names, so the layout shows them.
 
 **Output that is not JSON** is read as the command says, not transformed:
-`{"run": [...], "read": "text" | "lines" | "columns" | "diff", "columns": ["hash", "time:number",
+`{"run": [...], "read": "text" | "lines" | "columns" | "records" | "diff", "columns": ["hash", "time:number",
 "subject"], "cwd": "{dir}"}`. `columns` splits each line at tabs, the last column taking the rest;
-`:number` reads that column as a number (a short hash of digits stays text). `diff` reads a unified
+`:number` reads that column as a number (a short hash of digits stays text). `records` is the same with each record ending in a NUL (`git log -z --format=%h%x09%s%x09%b`), so the last column may hold lines and tabs (a commit's message body). `diff` reads a unified
 diff (`git diff`, `git show --format= --patch`) into what a diff viewer draws: `files` (`path dir
 name old_path status added removed`, its rows `row` to `end`, side by side `split_row` to
 `split_end`, and `stop`, its bar's index in `stops`; in the order a file list shows them, folders
@@ -1001,8 +1015,9 @@ WASM build (`glisk_run`; try it with `node wasm-try.mjs W D`). The interface for
 INTERFACE.md. Library: `list`, `find`, `show`, `add` (section 5), packages (`source`, `data`,
 `act`, `plan`, `build`, `add --run/--host/--action`): the host runs the commands; glisk only
 stores, checks and tries them. Keys, the hint bar, `read: "diff"`, the `diff-view` part (a file
-tree beside the diff, one file at a time or all files, side by side, wrap) used by the `diff` and
-`pull-request` widgets, code colours, sideways scroll and wrapped rows split at the host's width.
+tree beside the diff, one file at a time or all files, side by side, wrap), the `diff` element the
+`diff` and `pull-request` widgets use (drawn by the Herdr host, which reads git; a picture file is
+shown as its pictures, before and after with their sizes, a click showing one large), code colours, sideways scroll and wrapped rows split at the host's width.
 Not yet: `find` in the WASM build.
 
 ## 7. The web target

@@ -51,11 +51,12 @@ font:13px/1.4 Inter,\"Inter Variable\",system-ui,sans-serif;color:var(--g-fg)}
 .glisk .huge{font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .glisk .chip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border:1px solid var(--g-border);border-radius:6px;color:var(--g-muted);font-size:12px;font-weight:500;white-space:nowrap;flex:0 1 auto;min-width:22px;overflow:hidden}.glisk .chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.glisk .chip.ic{min-width:39px}.glisk .chip.good{padding:0 8px;border:none;color:var(--g-good);background:color-mix(in srgb,var(--g-good) 10%,transparent)}.glisk .chip.bad{padding:0 8px;border:none;color:var(--g-bad);background:color-mix(in srgb,var(--g-bad) 10%,transparent)}.glisk .chip.warn{padding:0 8px;border:none;color:var(--g-warn);background:color-mix(in srgb,var(--g-warn) 10%,transparent)}.glisk .chip.acc{padding:0 8px;border:none;color:var(--g-accent);background:color-mix(in srgb,var(--g-accent) 10%,transparent)}
 .glisk .ip{position:relative;overflow:hidden;border-radius:6px;background:var(--g-track);cursor:grab;flex:1 1 auto;min-width:0;touch-action:none}.glisk .ip>img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;transform-origin:0 0;pointer-events:none}
-.glisk a.lk{color:var(--g-accent);text-decoration:underline;cursor:pointer}.glisk .t code{font-family:ui-monospace,monospace;font-size:.92em}.glisk b{font-weight:600}.glisk .pop{position:relative;flex:none;display:flex;flex-direction:column}.glisk .pop>.pc{position:absolute;left:0;top:calc(100% + 4px);z-index:20;min-width:180px;max-width:min(360px,90vw);display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--g-border);border-radius:12px;background:var(--g-popover);box-shadow:0 22px 55px rgba(0,0,0,.2)}.glisk mark{color:inherit;background:color-mix(in srgb,var(--g-accent) 25%,transparent);border-radius:2px}
+.glisk a.lk{color:var(--g-accent);text-decoration:underline;cursor:pointer}.glisk :is(.t,.tw) code{font-family:ui-monospace,monospace;font-size:.92em;border-radius:3px;background:color-mix(in srgb,currentColor 8%,transparent)}.glisk b{font-weight:600}.glisk .pop{position:relative;flex:none;display:flex;flex-direction:column}.glisk .pop>.pc{position:absolute;left:0;top:calc(100% + 4px);z-index:20;min-width:180px;max-width:min(360px,90vw);display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--g-border);border-radius:12px;background:var(--g-popover);box-shadow:0 22px 55px rgba(0,0,0,.2)}.glisk mark{color:inherit;background:color-mix(in srgb,var(--g-accent) 25%,transparent);border-radius:2px}
 
 .glisk .it:has(>svg.bh){position:relative}.glisk .it>svg.bh{position:absolute;top:0;height:100%;left:var(--ml);width:calc(100% - var(--ml) - var(--mr));overflow:hidden;pointer-events:none}
 .glisk .ls[data-scroll] .it>svg.bh{left:calc(var(--ml) - var(--pan,0) * 7.2px);width:calc(var(--cw) * 7.2px);clip-path:inset(0 0 0 calc(var(--pan,0) * 7.2px))}.glisk .ls[data-scroll] .cv.rc>svg{right:auto;left:calc(var(--pan,0) * -7.2px);width:calc(var(--cw) * 7.2px)}.glisk .ls[data-scroll] .cv.rc{overflow:hidden}.glisk .it>svg.bh *{vector-effect:non-scaling-stroke}.glisk .it>svg.bh~*{position:relative}
 .glisk .chip>svg{width:13px;height:13px;flex:none}.glisk svg.ic{flex:none;display:block}
+.glisk .df{display:flex;flex-direction:column;gap:4px;min-width:0;overflow:auto;font-family:var(--g-mono,monospace);font-size:12px}.glisk .c>.df[data-fill]{flex:1 1 auto}.glisk .df table{border-collapse:collapse}.glisk .df td{padding:1px 8px 1px 0;white-space:nowrap}.glisk .df td.n{text-align:right;opacity:.7}
 .glisk .cv{flex:none;width:100%;overflow:hidden;touch-action:none}.glisk .r>.cv{flex:1 1 0;min-width:0;width:auto}.glisk .cv svg{display:block;width:100%;height:auto}.glisk .cv[data-pan]{cursor:grab}.glisk .cv[data-draw]{cursor:crosshair}
 .glisk .cv text{font-size:12px;dominant-baseline:middle}.glisk .cv text.fx{font-size:calc(var(--u,1) * 12px)}.glisk .cv [data-set],.glisk .cv [data-send],.glisk .cv [data-run],.glisk .cv [data-expand]{cursor:pointer}.glisk .cv.rc,.glisk .r>.cv.rc{position:relative;align-self:stretch;flex:none;min-height:18px}.glisk .cv.rc.fl{flex:1 1 0;min-width:0;width:auto}.glisk .cv.rc>svg{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}.glisk .cv.rc svg *{vector-effect:non-scaling-stroke}
 .glisk .good{color:var(--g-good)}.glisk .bad{color:var(--g-bad)}.glisk .warn{color:var(--g-warn)}.glisk .acc{color:var(--g-accent)}
@@ -436,7 +437,8 @@ fn node_html(n: &Node, o: &mut String) {
                 node(k, o);
             }
             if *open {
-                o.push_str("<div class=\"pc\">");
+                // as wide as a child given a width, within the page
+                o.push_str(if n.kids.iter().skip(1).any(|k| k.width.is_some()) { "<div class=\"pc\" style=\"max-width:90vw\">" } else { "<div class=\"pc\">" });
                 n.kids.iter().skip(1).for_each(|k| node(k, o));
                 o.push_str("</div>");
                 if let Some(c) = &n.click {
@@ -479,6 +481,20 @@ fn node_html(n: &Node, o: &mut String) {
             o.push_str("</svg></div>");
         }
         Shown::Shape { shape, geo, click } => shape_svg(n, shape, geo, click, &cls, o),
+        // a diff without git: what it compares, then a table of its files as given
+        Shown::Diff { attrs } => {
+            let get = |k: &str| attrs.iter().find(|a| a.0 == k).map(|a| a.1.display()).unwrap_or_default();
+            let fill = if n.fills() || n.height.is_none() { " data-fill=\"\"" } else { "" };
+            let h = n.height.map_or(String::new(), |h| format!("height:{}px;", px(h)));
+            let _ = write!(o, "<div class=\"df{cls}\" data-id=\"{id}\" data-dir=\"{}\"{fill}{}><div class=\"dfh\">{}</div><table>", esc(&get("dir")), style(&format!("{ws}{h}")), esc(&glisk_core::diff::shown_summary(attrs)));
+            let files = attrs.iter().find(|a| a.0 == "files").map(|a| glisk_core::diff::stat_files(&a.1)).unwrap_or_default();
+            for (status, path, old, added, removed, binary) in files {
+                let name = if old.is_empty() { path } else { format!("{old} → {path}") };
+                let counts = if binary { "binary".to_string() } else { format!("+{} −{}", crate::json::fmt_num(added), crate::json::fmt_num(removed)) };
+                let _ = write!(o, "<tr><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>", esc(&status), esc(&name), esc(&counts));
+            }
+            o.push_str("</table></div>");
+        }
         Shown::Text { text, wrap } => {
             // code: each run in its tone; a text that scrolls sideways sits in a span the list moves
             let mut inner = match &n.runs {
@@ -838,6 +854,29 @@ if(el.closest(".cv[data-pan]")){clearTimeout(later);if(ev.detail<2)later=setTime
 // an input's Enter: the box as it was when pressed (bound with the text typed)
 root.addEventListener("glisk-enter",(ev)=>act(ev.detail))})();"#;
 
+/// A picture with no click of its own, nor of what it is in, is shown large when clicked: a dialog
+/// over the page, the picture fitted; the wheel zooms about the pointer (fit to 8×), a drag pans,
+/// a double click fits, Escape or a click beside it closes.
+const LARGE_SCRIPT: &str = r#"(()=>{const root=document.currentScript.parentElement;
+const mine=(t)=>{const i=t.closest?.("img");return i&&root.contains(i)&&!i.closest(".ip,dialog,button,a,[data-set],[data-send],[data-run],[data-expand],[data-copy]")?i:null};
+root.addEventListener("pointerover",(ev)=>{const i=mine(ev.target);if(i)i.style.cursor="zoom-in"});
+root.addEventListener("click",(ev)=>{const i=mine(ev.target);if(i)open(i)});
+const open=(i)=>{const d=document.createElement("dialog"),g=new Image();
+d.style.cssText="position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;padding:0;overflow:hidden;background:rgb(0 0 0/.85);touch-action:none";
+const nw=i.naturalWidth||i.width||1,nh=i.naturalHeight||i.height||1;let k=1,x=0,y=0,p=null,moved=false;
+const put=()=>{const W=innerWidth,H=innerHeight,f=Math.min(W*.94/nw,H*.92/nh)*k,w=nw*f,h=nh*f;
+x=w<=W?(W-w)/2:Math.max(W-w,Math.min(0,x));y=h<=H?(H-h)/2:Math.max(H-h,Math.min(0,y));
+g.style.cssText=`position:absolute;max-width:none;border-radius:0;left:${x}px;top:${y}px;width:${w}px;height:${h}px;cursor:${k>1?"grab":"default"}`};
+g.src=i.currentSrc||i.src;g.alt=i.alt;g.draggable=false;d.append(g);root.append(d);put();
+d.addEventListener("wheel",(ev)=>{ev.preventDefault();const n=Math.max(1,Math.min(8,k*Math.exp(-ev.deltaY*.002)));x=ev.clientX-(ev.clientX-x)*n/k;y=ev.clientY-(ev.clientY-y)*n/k;k=n;put()},{passive:false});
+d.addEventListener("pointerdown",(ev)=>{ev.stopPropagation();moved=false;if(ev.button===0){p={x:ev.clientX-x,y:ev.clientY-y,a:ev.clientX,b:ev.clientY};d.setPointerCapture(ev.pointerId)}});
+d.addEventListener("pointermove",(ev)=>{if(!p)return;if(Math.hypot(ev.clientX-p.a,ev.clientY-p.b)>3)moved=true;x=ev.clientX-p.x;y=ev.clientY-p.y;put()});
+d.addEventListener("pointerup",()=>{p=null});
+d.addEventListener("click",(ev)=>{ev.stopPropagation();const r=g.getBoundingClientRect();if(!moved&&(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom))d.close()});
+d.addEventListener("dblclick",(ev)=>{ev.stopPropagation();k=1;put()});
+d.addEventListener("keydown",(ev)=>ev.stopPropagation());
+addEventListener("resize",put);d.addEventListener("close",()=>{removeEventListener("resize",put);d.remove()});d.showModal()}})();"#;
+
 /// Sideways scroll of a list with `data-scroll` (its longest line in characters): shift+wheel or a
 /// sideways swipe over it, and ←/→ while the widget has the focus (8 characters), move its texts
 /// that scroll (`.sp`) by whole characters, as diff-js does; the offset is kept per list.
@@ -932,6 +971,9 @@ pub fn page(tree: &Node, checked: &crate::check::Checked, data: &Value, state: &
     if !tree.keys.is_empty() {
         let _ = write!(o, "<script>{KEY_SCRIPT}</script>");
     }
+    if has_images(&checked.widget.root) {
+        let _ = write!(o, "<script>{LARGE_SCRIPT}</script>");
+    }
     if canvases(tree) {
         let _ = write!(o, "<script>{FIXED_SCRIPT}</script>");
     }
@@ -953,6 +995,19 @@ fn draws_icons(es: &[crate::syntax::Elem]) -> bool {
             || draws_icons(&e.kids)
             || match &e.kind {
                 Kind::If { otherwise, .. } => draws_icons(otherwise),
+                _ => false,
+            }
+    })
+}
+
+/// Whether a widget has an image that does not pan (clicked, it is shown large).
+fn has_images(es: &[crate::syntax::Elem]) -> bool {
+    use crate::syntax::Kind;
+    es.iter().any(|e| {
+        (matches!(e.kind, Kind::Image(_)) && !e.props.pan)
+            || has_images(&e.kids)
+            || match &e.kind {
+                Kind::If { otherwise, .. } => has_images(otherwise),
                 _ => false,
             }
     })

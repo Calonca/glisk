@@ -133,17 +133,29 @@ pub fn wrap_px(s: &str, n: &Node, w: f64) -> Vec<String> {
     }
     let bold = n.bold();
     let (size, room) = (font_size(n), w * 0.96);
-    let fits = |x: &str| letters_width(x, size, false, bold) <= room;
+    // `md` runs in bold or code: each letter as wide as its run draws it
+    if let Some(runs) = n.runs.as_ref().filter(|rs| rs.iter().any(|r| r.b || r.mono)) {
+        if runs.iter().map(|r| r.text.as_str()).collect::<String>() == s {
+            let ws: Vec<f64> = runs.iter().flat_map(|r| r.text.chars().map(move |c| letters_width(&c.to_string(), size, r.mono, bold || r.b))).collect();
+            return wrap_letters(s, &ws, room);
+        }
+    }
+    let wide = |x: &str| letters_width(x, size, false, bold);
+    let fits = |x: &str| wide(x) <= room;
+    let space = wide(" ");
     let mut out = Vec::new();
     for para in s.split('\n') {
-        let mut line = String::new();
+        // (the line's width added up word by word, as rt.js: a long paragraph stays quick there)
+        let (mut line, mut line_w) = (String::new(), 0.0);
         for word in para.split(' ') {
-            if !line.is_empty() && !fits(&format!("{line} {word}")) {
+            let word_w = wide(word);
+            if !line.is_empty() && line_w + space + word_w > room {
                 out.push(std::mem::take(&mut line));
             }
+            line_w = if line.is_empty() { word_w } else { line_w + space + word_w };
             line = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
             // a word longer than the line: cut where it no longer fits
-            while !fits(&line) {
+            while line_w > room {
                 let cs: Vec<char> = line.chars().collect();
                 let mut k = 1;
                 while k < cs.len() && fits(&cs[..k + 1].iter().collect::<String>()) {
@@ -154,11 +166,57 @@ pub fn wrap_px(s: &str, n: &Node, w: f64) -> Vec<String> {
                 }
                 out.push(cs[..k].iter().collect());
                 line = cs[k..].iter().collect();
+                line_w = wide(&line);
             }
         }
         out.push(line);
     }
     out
+}
+
+/// A text's lines, each letter of the width given (as `wrap_px`; bind.js `wrapLetters` the same).
+fn wrap_letters(s: &str, widths: &[f64], room: f64) -> Vec<String> {
+    let cs: Vec<char> = s.chars().collect();
+    let mut sums = vec![0.0];
+    for w in widths {
+        sums.push(sums[sums.len() - 1] + w);
+    }
+    let fits = |a: usize, b: usize| sums[b] - sums[a] <= room;
+    let text = |a: usize, b: usize| cs[a..b].iter().collect::<String>();
+    let mut out = Vec::new();
+    // the line so far: its letters from `a` to `b`; a word's from `i` to `j`
+    let (mut a, mut b, mut i) = (0, 0, 0);
+    loop {
+        let j = (i..cs.len()).find(|&k| cs[k] == ' ' || cs[k] == '\n').unwrap_or(cs.len());
+        if b > a && !fits(a, j) {
+            out.push(text(a, b));
+            a = i;
+        } else if b == a {
+            a = i;
+        }
+        b = j;
+        // a word longer than the line: cut where it no longer fits
+        while !fits(a, b) {
+            let mut k = 1;
+            while a + k < b && fits(a, a + k + 1) {
+                k += 1;
+            }
+            if a + k >= b {
+                break;
+            }
+            out.push(text(a, a + k));
+            a += k;
+        }
+        if j == cs.len() || cs[j] == '\n' {
+            out.push(text(a, b));
+            a = j + 1;
+            b = j + 1;
+        }
+        if j == cs.len() {
+            return out;
+        }
+        i = j + 1;
+    }
 }
 
 /// The lines a wrapped text takes at width `w`.
@@ -310,6 +368,8 @@ fn intrinsic_content(n: &Node) -> (f64, bool) {
         Shown::Column { .. } => n.kids.iter().map(intrinsic).fold((0.0, false), |(w, f), (kw, kf)| (w.max(kw), f || kf)),
         Shown::Stack => n.kids.first().map_or((0.0, false), intrinsic),
         Shown::Canvas { .. } | Shown::Shape { .. } => (0.0, false),
+        // a diff spans its column (its own panes, scrolled)
+        Shown::Diff { .. } => (320.0, true),
         // a row that scrolls sideways spans its column, as a list does
         Shown::Row { wrap: false, .. } if n.words.scrolls => (BAR_MIN, true),
         Shown::Row { gap, wrap } => {
@@ -413,6 +473,7 @@ fn describe(n: &Node) -> String {
         Shown::Row { .. } | Shown::Column { .. } | Shown::Stack => String::new(),
         Shown::Canvas { pan, .. } => format!("{}×{}, {} shapes{}", crate::bind::short(n.width.unwrap_or(0.0)), crate::bind::short(n.height.unwrap_or(0.0)), n.kids.len(), if *pan { ", pans" } else { "" }),
         Shown::Shape { geo, click: c, .. } => format!("{}{}", geo.iter().map(|(k, v)| format!("{k} {}", v.to_json())).collect::<Vec<_>>().join(" "), click(c)),
+        Shown::Diff { attrs } => cut(&crate::diff::shown_summary(attrs)),
     }
 }
 
@@ -598,8 +659,9 @@ fn place_content(n: &Node, x: f64, y: f64, w: f64, depth: usize, l: &mut Layout)
         Shown::Popover { .. } => {
             let h = n.kids.first().map_or(0.0, |k| place(k, x, y, w, depth + 1, l));
             let mut cy = y + h + 4.0;
+            // (at its own width when it has one: a long text read in it)
             for k in n.kids.iter().skip(1) {
-                cy += place(k, x, cy, w, depth + 1, &mut Layout { screen_h: f64::INFINITY, in_row: l.in_row, ..Layout::default() });
+                cy += place(k, x, cy, k.width.unwrap_or(w), depth + 1, &mut Layout { screen_h: f64::INFINITY, in_row: l.in_row, ..Layout::default() });
             }
             h
         }
@@ -614,6 +676,9 @@ fn place_content(n: &Node, x: f64, y: f64, w: f64, depth: usize, l: &mut Layout)
         }
         Shown::Canvas { .. } => canvas_height(n, w),
         Shown::Shape { .. } => 0.0,
+        // the room left in its column (full screen), else its height (320 px without)
+        Shown::Diff { .. } if (n.fills() || n.height.is_none()) && l.screen_h.is_finite() => (l.screen_h - y).max(200.0).floor(),
+        Shown::Diff { .. } => n.height.unwrap_or(320.0),
         Shown::Text { text, wrap: true } => line_height(n) * wrapped_lines(text, n, w) as f64,
         Shown::Text { text: s, .. } => {
             let need = text_width(s, n);
@@ -785,6 +850,8 @@ fn open_list(n: &Node) -> bool {
         Shown::Canvas { row: false, .. } if n.fills() => true,
         // and so does a panned picture that fills
         Shown::Image { pan: true, .. } if n.fills() => true,
+        // a diff scrolls on its own, as a list without `height` does
+        Shown::Diff { .. } => n.fills() || n.height.is_none(),
         _ => n.kids.iter().any(open_list),
     }
 }
@@ -911,6 +978,10 @@ pub fn split_wrapped(root: &mut Node, screen_w: f64) {
     fn walk(n: &mut Node, widths: &std::collections::HashMap<String, f64>) {
         if matches!(n.shown, Shown::List) {
             let Some(&lw) = widths.get(&n.id) else { return };
+            // (a list of one-line rows, the files beside a diff: nothing to measure)
+            if !crate::bind::wraps(n) {
+                return;
+            }
             // a canvas behind the rows: as wide as a row's content (inside its 6 px sides) less
             // its margins, in pixels
             for b in n.behind.iter_mut() {
@@ -924,6 +995,16 @@ pub fn split_wrapped(root: &mut Node, screen_w: f64) {
                 let w: std::collections::HashMap<String, f64> = scratch.boxes.iter().map(|b| (b.id.clone(), b.w)).collect();
                 split_text(item, &w);
                 item.height = Some(height_of(item, lw - ROW_SIDES, 0.0, f64::INFINITY).round());
+            }
+            // rows that do not wrap, all one line high (a diff without wrap): no heights, the
+            // host draws rows of one height (rt.js oneHeight)
+            fn wrapping(n: &Node) -> bool {
+                matches!(n.shown, Shown::Text { wrap: true, .. }) || (matches!(n.shown, Shown::Canvas { row: true, .. }) && n.fills()) || n.kids.iter().any(wrapping)
+            }
+            if n.behind.is_empty() && !n.kids.is_empty() && !n.kids.iter().any(wrapping) && n.kids.iter().all(|k| k.height == n.rowh) {
+                for k in n.kids.iter_mut() {
+                    k.height = None;
+                }
             }
             return;
         }

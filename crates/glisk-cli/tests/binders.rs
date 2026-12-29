@@ -316,6 +316,30 @@ column gap=10 padding=4
             out.push(("css attributes".to_string(), css_src.to_string(), json(css_data).unwrap(), json(state).unwrap(), Env { now, full: false, width, height: None }));
         }
     }
+    // a diff: only the values it was given (the host reads git), its hints, a fill
+    let diff_src = "state picked = -1\nstate f = \"\"\ncolumn gap=6\n  text \"review\"\n  key \",\" \"previous\" set picked = picked + 1\n  diff dir=$dir range=(\"main...topic\" if picked == -1 else \"{$commits[picked]}^!\") file=f files=($files if picked == -1 else []) side=$side all=(picked > 0) fill\n  if picked > 0\n    diff dir=\"~/x\" base=\"main\" height=200\n";
+    let diff_data = r#"{"dir":"/r","side":true,"commits":["abc1","def2"],"files":[{"path":"a.rs","old_path":"","status":"M","added":2,"removed":1,"binary":false}]}"#;
+    for state in ["{}", r#"{"picked":0}"#, r#"{"picked":1,"f":"a.rs"}"#] {
+        for (full, height) in [(false, None), (true, Some(600.0))] {
+            out.push(("diff element".to_string(), diff_src.to_string(), json(diff_data).unwrap(), json(state).unwrap(), Env { now, full, width: Some(800.0), height }));
+        }
+    }
+    // a whole Markdown text: its blocks, its runs, what does not close, wrapped in and out of a list
+    let md_src = "state url = \"\"\nstate open = true\ncolumn gap=6\n  markdown $body gap=8 on_click: set url = ev.url\n  if open\n    markdown $short padding=4\n  list r in $rows\n    column gap=2\n      markdown r\n  text \"{url} {len(md_doc($body))}\"\n";
+    let body = "\n# Frost **watch**\r\ntext\n## Two\n### Three\nA line with **bold over\ntwo lines**, *it*, _it_, `code ` and ``a ` b``, ~~gone~~, [the guide](https://example.org/a_b) and 霜の予報 🌱 https://example.org/a/very/long/address/that/does/not/fit/on/one/line/at/all\n\n\n- one\n  more\n  - two\n* three\n1. first\n12. second `x`\n- [ ] todo\n- [x] done\n\n> quoted **b**\n> more\n>\n> third\n\n```rs\nlet a = 1;\n\n  // end\n```\n```one line```\n\n| a | b |\n|:--|--:|\n| 1 | **2** |\n\n---\n```sh\nnever `closed\n**open\n";
+    let md_data = Value::obj(vec![
+        ("body", Value::s(body)),
+        ("short", Value::s("plain")),
+        ("rows", Value::List(["one `two three four five six seven eight nine ten eleven twelve thirteen` end", "**bold bold bold bold bold bold bold bold bold bold bold bold bold** x", "- a\n- b\n\n`", ""].iter().map(|x| Value::s(*x)).collect())),
+    ]);
+    for state in ["{}", r#"{"open":false,"url":"u"}"#] {
+        for width in [None, Some(220.0), Some(360.0), Some(900.0)] {
+            out.push(("markdown".to_string(), md_src.to_string(), md_data.clone(), json(state).unwrap(), Env { now, full: false, width, height: None }));
+        }
+    }
+    for text in ["", "```", "**", "> ", "[a](", "- ", "a\n```\nb"] {
+        out.push(("markdown edges".to_string(), "markdown $t\n".to_string(), Value::obj(vec![("t", Value::s(text))]), json("{}").unwrap(), Env { now, full: false, width: Some(300.0), height: None }));
+    }
     // a chat's list kept at its end, with the state saying so and a negative `at` (the last row)
     let chat_src = "state atend = true\nstate jump = -1\ncolumn gap=6\n  text \"at the end\" if atend else \"scrolled up\"\n  list m, i in $msgs follow height=120 scroll-to=jump on_scroll: set atend = ev.at_end\n    text \"{i}: {m}\"\n  if not atend\n    button \"New messages\" on_click: set jump = jump - 1\n";
     let chat_data = r#"{"msgs":["frost tonight","cover the beds","done","thanks","rain tomorrow","no watering"]}"#;

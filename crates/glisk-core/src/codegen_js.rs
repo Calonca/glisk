@@ -178,6 +178,12 @@ fn children(e: &Expr) -> Vec<&Expr> {
 
 /// Every expression an element holds (its kind's, its props', its clicks'), not its children's.
 fn elem_exprs(e: &Elem) -> Vec<&Expr> {
+    exprs_of(e, false)
+}
+
+/// The expressions an element's size can depend on (`layout`): not its clicks, `selected`,
+/// hover, nor its colours (a diff's line made accent when its hunk is the one shown).
+fn exprs_of(e: &Elem, layout: bool) -> Vec<&Expr> {
     let mut out: Vec<&Expr> = Vec::new();
     fn cl<'a>(c: &'a Click, out: &mut Vec<&'a Expr>) {
         for s in &c.set {
@@ -202,50 +208,56 @@ fn elem_exprs(e: &Elem) -> Vec<&Expr> {
         Kind::Text(x) | Kind::Image(x) | Kind::Chip(x) | Kind::Icon(x) => out.push(x),
         Kind::Bar(x, c) => {
             out.push(x);
-            cl(c, &mut out);
+            if !layout { cl(c, &mut out); }
         }
         Kind::Chart { values, .. } => out.push(values),
         Kind::Button { label, click } => {
             out.push(label);
-            cl(click, &mut out);
+            if !layout { cl(click, &mut out); }
         }
         Kind::Toggle { label, .. } => out.push(label),
         Kind::Input { placeholder, enter, .. } => {
             out.push(placeholder);
-            cl(enter, &mut out);
+            if !layout { cl(enter, &mut out); }
         }
         Kind::For { list, .. } => out.push(list),
         Kind::List { list, click, moves, drag, drop, .. } => {
             out.push(list);
-            cl(click, &mut out);
-            cl(moves, &mut out);
+            if !layout { cl(click, &mut out); }
+            if !layout { cl(moves, &mut out); }
             if let Some(d) = drag {
                 out.push(d);
             }
-            cl(drop, &mut out);
+            if !layout { cl(drop, &mut out); }
         }
-        Kind::Key { click, .. } => cl(click, &mut out),
+        Kind::Key { click, .. } => {
+            if !layout { cl(click, &mut out); }
+        }
         Kind::At { time: x, click } | Kind::When { cond: x, click } | Kind::Popover { open: x, click } => {
             out.push(x);
-            cl(click, &mut out);
+            if !layout { cl(click, &mut out); }
         }
         Kind::If { cond, .. } => out.push(cond),
         Kind::Shape { args, click, .. } => {
             out.extend(args.iter());
-            cl(click, &mut out);
+            if !layout { cl(click, &mut out); }
         }
         Kind::Let { value, .. } => out.push(value),
+        Kind::Diff { args } => out.extend(args.iter().map(|a| &a.1)),
         Kind::Row | Kind::Column | Kind::Stack | Kind::Canvas | Kind::Dot | Kind::Use(_) => {}
     }
     let p = &e.props;
-    for x in [&p.gap, &p.width, &p.height, &p.max, &p.limit, &p.selected, &p.at, &p.wrap_if, &p.wrap_lines, &p.icon, &p.code, &p.scroll, &p.scroll_from, &p.round].into_iter().flatten() {
+    let selected = if layout { None } else { p.selected.as_ref() };
+    for x in [p.gap.as_ref(), p.width.as_ref(), p.height.as_ref(), p.max.as_ref(), p.limit.as_ref(), selected, p.at.as_ref(), p.wrap_if.as_ref(), p.wrap_lines.as_ref(), p.icon.as_ref(), p.code.as_ref(), p.scroll.as_ref(), p.scroll_from.as_ref(), p.round.as_ref()].into_iter().flatten() {
         out.push(x);
     }
-    for (_, _, x) in &p.hover {
-        out.push(x);
+    if !layout {
+        for (_, _, x) in &p.hover {
+            out.push(x);
+        }
     }
-    cl(&p.draw, &mut out);
-    cl(&p.link, &mut out);
+    if !layout { cl(&p.draw, &mut out); }
+    if !layout { cl(&p.link, &mut out); }
     if let Some((a, b)) = &p.pixels {
         out.push(a);
         out.push(b);
@@ -256,15 +268,22 @@ fn elem_exprs(e: &Elem) -> Vec<&Expr> {
         }
     }
     for a in &p.css {
-        out.push(&a.value);
+        if !(layout && matches!(a.name.as_str(), "color" | "background-color")) {
+            out.push(&a.value);
+        }
     }
     out
 }
 
 /// The free names (and `$data`, as "\0data") an element and everything under it reads.
 fn reads(es: &[Elem], out: &mut BTreeSet<String>) {
+    reads_of(es, false, out)
+}
+
+/// `reads`, or (`layout`) only those its size can depend on.
+fn reads_of(es: &[Elem], layout: bool, out: &mut BTreeSet<String>) {
     for e in es {
-        for x in elem_exprs(e) {
+        for x in exprs_of(e, layout) {
             let mut v = Vec::new();
             crate::syntax::free_names(x, &mut v);
             out.extend(v);
@@ -272,10 +291,10 @@ fn reads(es: &[Elem], out: &mut BTreeSet<String>) {
                 out.insert("\0data".into());
             }
         }
-        reads(&e.kids, out);
-        reads(&e.props.behind, out);
+        reads_of(&e.kids, layout, out);
+        reads_of(&e.props.behind, layout, out);
         if let Kind::If { otherwise, .. } = &e.kind {
-            reads(otherwise, out);
+            reads_of(otherwise, layout, out);
         }
     }
 }
@@ -317,10 +336,6 @@ fn has_auto_bar(es: &[Elem]) -> bool {
 
 fn else_of(e: &Elem) -> &[Elem] {
     if let Kind::If { otherwise, .. } = &e.kind { otherwise } else { &[] }
-}
-
-fn has_branching(es: &[Elem]) -> bool {
-    es.iter().any(|x| matches!(x.kind, Kind::If { .. } | Kind::For { .. }) || has_branching(&x.kids) || has_branching(else_of(x)))
 }
 
 fn taller_than_text(es: &[Elem]) -> bool {
@@ -885,6 +900,19 @@ impl Gen {
                     code.push_str(&format!("  {n}.row = true;\n"));
                 }
             }
+            Kind::Diff { args } => {
+                code.push_str(&format!("  const {n} = {{ k: \"diff\" }};\n"));
+                for name in crate::syntax::DIFF_ATTRS {
+                    let Some((_, x)) = args.iter().find(|a| a.0 == name) else { continue };
+                    let x = self.ex(x);
+                    let v = match name {
+                        "files" => format!("lst({x})"),
+                        "side" | "wrap" | "all" => format!("truthy({x})"),
+                        _ => format!("display({x})"),
+                    };
+                    code.push_str(&format!("  {n}.{name} = {v};\n"));
+                }
+            }
             Kind::Shape { shape, args, click } => {
                 let vs: Vec<String> = args.iter().map(|a| self.ex(a)).collect();
                 let through = *shape == "line" && args.len() == 1;
@@ -1115,18 +1143,28 @@ impl Gen {
         let mut tmpl = e.clone();
         tmpl.props.behind.clear();
         reads(std::slice::from_ref(&tmpl), &mut names);
-        let mut deps = Vec::new();
-        let mut never = false;
-        for n in &names {
-            if own.contains(n) {
-                continue;
+        let deps_of = |g: &mut Gen, names: &BTreeSet<String>| {
+            let mut deps = Vec::new();
+            let mut never = false;
+            for n in names {
+                if own.contains(n) {
+                    continue;
+                }
+                match n.as_str() {
+                    "\0data" => deps.push("D".to_string()),
+                    "now" | "fps" => never = true,
+                    _ => deps.push(g.name(n)),
+                }
             }
-            match n.as_str() {
-                "\0data" => deps.push("D".to_string()),
-                "now" | "fps" => never = true,
-                _ => deps.push(self.name(n)),
-            }
-        }
+            if never { "null".to_string() } else { format!("() => [{}]", deps.join(", ")) }
+        };
+        let deps = deps_of(self, &names);
+        // what its size can depend on: a kept row's height is used again while these hold
+        // (a diff's lines, made accent by the hunk shown, are not measured again on each Tab)
+        let mut layout_names = BTreeSet::new();
+        // (its rows only: the list's own items and `scroll-to` read what does not size a row)
+        reads_of(&e.kids, true, &mut layout_names);
+        let hdeps = deps_of(self, &layout_names);
         let fixed = |g: &mut Gen, c: &Expr| -> Option<String> {
             let mut ns = Vec::new();
             crate::syntax::free_names(c, &mut ns);
@@ -1223,12 +1261,13 @@ impl Gen {
         let key = if self.loops.is_empty() { js_str(&format!("{}:{}:", e.at.line, e.at.col)) } else { format!("`{}:{}:{}`", e.at.line, e.at.col, self.loops.iter().map(|l| format!("${{{l}}}")).collect::<Vec<_>>().join(",")) };
         let row_id = if self.loops.is_empty() { js_str(&format!("item@{}", e.at.line)) } else { format!("`item@{}{}`", e.at.line, self.loops.iter().map(|l| format!("#${{{l}}}")).collect::<String>()) };
         format!(
-            "listOf({{\n  id: {lid}, items: {items}, key: {key}, cache, E, rowId: {row_id},\n  eager: {eager}, clicked: {clicked},\n  row: ({it}, {i}) => {{\n{row}  }},\n  click: ({it}, {i}) => {row_click_fn},\n  move: ({it}, {i}) => {move_click},\n  sel: {sel},\n  deps: {deps},\n  hasWrap: {has_wrap}, varies: {varies}, wrapsFree: {wraps_free}, conds: () => {conds},\n  drop: {drop}, dropped: {dropped}, css: {css},\n{extra}  }})",
+            "listOf({{\n  id: {lid}, items: {items}, key: {key}, cache, E, rowId: {row_id},\n  eager: {eager}, clicked: {clicked},\n  row: ({it}, {i}) => {{\n{row}  }},\n  click: ({it}, {i}) => {row_click_fn},\n  move: ({it}, {i}) => {move_click},\n  sel: {sel},\n  deps: {deps}, hdeps: {hdeps},\n  hasWrap: {has_wrap}, varies: {varies}, wrapsFree: {wraps_free}, conds: () => {conds},\n  drop: {drop}, dropped: {dropped}, css: {css},\n{extra}  }})",
             eager = has_auto_bar(&e.kids),
             clicked = !click.is_empty(),
             row_click_fn = { let m = self.scope.len(); self.scope.push((var.clone(), Local::Var(it.clone()))); if let Some(ix) = index { self.scope.push((ix.clone(), Local::Var(i.clone()))); } let c = self.click(click); self.scope.truncate(m); c },
             sel = sel_fn.unwrap_or("null".into()),
-            deps = if never { "null".into() } else { format!("() => [{}]", deps.join(", ")) },
+            deps = deps,
+            hdeps = hdeps,
             drop = !drop.is_empty(),
         )
     }
@@ -1244,7 +1283,15 @@ impl Gen {
                     continue;
                 }
             }
-            if (matches!(e.kind, Kind::Text(_)) && e.props.wrap) || (matches!(e.kind, Kind::Canvas) && e.props.in_row && fills(e)) {
+            if matches!(e.kind, Kind::Text(_)) && e.props.wrap {
+                // (its `wrap if` known for the list: false, one line)
+                match e.props.wrap_if.as_ref().and_then(|w| fixed(self, w)) {
+                    Some(c) => any.push(format!("({c})")),
+                    None => return "true".into(),
+                }
+                continue;
+            }
+            if matches!(e.kind, Kind::Canvas) && e.props.in_row && fills(e) {
                 return "true".into();
             }
             let (k, o) = (self.has_wrap_text(&e.kids, fixed), self.has_wrap_text(else_of(e), fixed));
@@ -1270,24 +1317,25 @@ impl Gen {
                     parts.push(format!("({c} ? {t} : {o})"));
                     continue;
                 }
-                if vertical {
-                    let mut ns = Vec::new();
-                    crate::syntax::free_names(cond, &mut ns);
-                    if ns.iter().any(|n| lets.contains(n)) {
-                        return "null".into();
-                    }
-                    let deep = |g: &mut Gen, b: &[Elem]| {
-                        let w = g.has_wrap_text(b, fixed);
-                        if has_branching(b) { "true".to_string() } else { w }
-                    };
-                    let (dt, de) = (deep(self, &e.kids), deep(self, otherwise));
-                    let c = self.ex(cond);
-                    parts.push(format!("[{{ cond: ({it}, {i}) => truthy({c}), deepThen: {dt}, deepElse: {de} }}]"));
-                    continue;
+                // (in a column or a row: a branch may hold a chip, taller than a line of text)
+                let mut ns = Vec::new();
+                crate::syntax::free_names(cond, &mut ns);
+                if ns.iter().any(|n| lets.contains(n)) {
+                    return "null".into();
                 }
+                // the `if`s in each branch too (an `else if` chain), so a row is known by the
+                // way each goes; a branch whose height its row alone makes is deep
+                let (t, o) = (self.varying_conds(&e.kids, fixed, vertical, lets, it, i), self.varying_conds(otherwise, fixed, vertical, lets, it, i));
+                let (wt, wo) = (self.has_wrap_text(&e.kids, fixed), self.has_wrap_text(otherwise, fixed));
+                let c = self.ex(cond);
+                parts.push(format!("[((t, o) => ({{ cond: ({it}, {i}) => truthy({c}), deepThen: t === null || {wt}, deepElse: o === null || {wo}, then: t ?? [], else: o ?? [] }}))({t}, {o})]"));
+                continue;
             }
             if matches!(e.kind, Kind::Text(_)) && e.props.wrap {
-                return "null".into();
+                match e.props.wrap_if.as_ref().and_then(|w| fixed(self, w)) {
+                    Some(c) => parts.push(format!("({c} ? null : [])")),
+                    None => return "null".into(),
+                }
             }
             if matches!(e.kind, Kind::For { .. }) && vertical {
                 return "null".into();

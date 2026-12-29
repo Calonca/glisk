@@ -321,12 +321,12 @@ pub struct FnDef {
     pub at: Span,
 }
 
-pub const FUNCTIONS: [&str; 59] = [
+pub const FUNCTIONS: [&str; 60] = [
     "len", "sum", "max", "min", "round", "when", "past", "starts", "slice", "take", "skip", "reverse", "unique", "sort", "filter", "count", "index", "group",
     "flatten", "walk", "keys", "entries", "has", "split", "join", "ends", "contains", "lower", "upper", "trim", "string", "number", "replace", "substring", "pad", "date",
     "day", "clock", "weekday", "days", "map", "merge", "concat", "random", "local", "measure",
     "fit", "by", "floor", "ceil", "justify",
-    "md_blocks", "get", "abs", "sqrt", "mark", "lanes", "fixed", "pack",
+    "md_blocks", "md_doc", "get", "abs", "sqrt", "mark", "lanes", "fixed", "pack",
 ];
 
 /// Whether a click mentions a name.
@@ -859,7 +859,14 @@ pub enum Kind {
     /// `let open = filter(items, not it.done)`: a value worked out once per bind, a name for the
     /// lines after it in its block (and their children). Draws nothing.
     Let { name: String, value: Expr },
+    /// `diff dir=… range=… [file=…] [files=…] [side=…] [wrap=…] [all=…]` (or `base=… [head=…]`
+    /// for `range=`): a git diff the host reads and draws itself (its files, hunks and keys).
+    /// Bound as the values only: nothing here runs git.
+    Diff { args: Vec<(String, Expr)> },
 }
+
+/// A `diff`'s attributes, in the order they are bound.
+pub const DIFF_ATTRS: [&str; 9] = ["dir", "range", "base", "head", "file", "files", "side", "wrap", "all"];
 
 /// The shapes a canvas holds, with how many values each takes before its properties.
 /// (`image path x y w h` in a canvas is the shape `picture`, parsed with `image`.)
@@ -898,6 +905,7 @@ impl Kind {
             Kind::Canvas => "canvas",
             Kind::Popover { .. } => "popover",
             Kind::Let { .. } => "let",
+            Kind::Diff { .. } => "diff",
             Kind::Shape { shape, .. } => shape,
         }
     }
@@ -927,7 +935,7 @@ pub fn actions(elems: &[Elem], out: &mut Vec<(String, Span, usize)>) {
     }
 }
 
-pub const ELEMENTS: [&str; 25] = ["text", "image", "row", "column", "stack", "bar", "chart", "button", "toggle", "chip", "icon", "dot", "for", "list", "key", "use", "if", "canvas", "popover", "rect", "circle", "line", "path", "poly", "label"];
+pub const ELEMENTS: [&str; 27] = ["text", "image", "row", "column", "stack", "bar", "chart", "button", "toggle", "chip", "icon", "dot", "for", "list", "key", "use", "if", "canvas", "popover", "diff", "markdown", "rect", "circle", "line", "path", "poly", "label"];
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Props {
@@ -1033,6 +1041,8 @@ pub struct Props {
     /// (empty after parsing).
     pub value: Option<(String, Span)>,
     pub kind_line: Option<bool>,
+    /// A `diff`'s attributes (`dir=`, `range=`, …), until they are put in its kind.
+    pub diff: Vec<(String, Expr, Span)>,
     pub lines: Option<f64>,
 }
 
@@ -1211,6 +1221,7 @@ fn allowed(kind: &str) -> &'static [&'static str] {
         "line" => &["flags", "width", "fixed", "arrow"],
         "label" => &["flags", "fixed", "center"],
         "picture" => &[],
+        "diff" => &["width", "height", "fill", "flags"],
         _ => &[],
     }
 }
@@ -1881,6 +1892,9 @@ impl LineParser {
                 Kind::Canvas
             }
             "canvas" => Kind::Canvas,
+            "diff" if new => Kind::Diff { args: Vec::new() },
+            // (its text, until its blocks are made of it below)
+            "markdown" if new => Kind::Text(t.expr()?),
             "popover" if new => Kind::Popover { open: t.expr()?, click: Click::default() },
             "popover" => Kind::Popover { open: t.expr()?, click: parse_click(&mut t)? },
             "polyline" if new => Kind::Shape { shape: "line", args: vec![t.expr()?], click: Click::default() },
@@ -2183,7 +2197,12 @@ impl LineParser {
                 return Err(Diag::new(at, format!("no element `{other}`{hint}: there are {}", ELEMENTS.join(", "))));
             }
         };
-        let shape_head = if head == "polyline" { "line" } else { head.as_str() };
+        let shape_head = match head.as_str() {
+            "polyline" => "line",
+            // a column of its blocks
+            "markdown" => "column",
+            h => h,
+        };
         let mut props = parse_props(&mut t, shape_head)?;
         // a bar's click may come after its `max`
         let mut kind = kind;
@@ -2194,6 +2213,9 @@ impl LineParser {
                 props.height = h;
             }
             lower_hooks(&mut kind, &mut props, shape_head, at)?;
+            if let Kind::Diff { args } = &mut kind {
+                *args = std::mem::take(&mut props.diff).into_iter().map(|(n, x, _)| (n, x)).collect();
+            }
         } else if let Kind::Bar(_, c) | Kind::Shape { click: c, .. } = &mut kind {
             if c.is_empty() {
                 *c = parse_click(&mut t)?;
@@ -2228,8 +2250,62 @@ impl LineParser {
                 return Err(Diag::new(k.at, format!("`{head}` has no children: only row, column, stack, popover, for, if and else do")));
             }
         }
+        if let ("markdown", Kind::Text(body)) = (head.as_str(), &kind) {
+            return markdown(body.clone(), at, props);
+        }
         Ok(Elem { kind, at, props, kids })
     }
+}
+
+/// `markdown EXPR [on_click: …]`: a column of the elements its blocks are drawn as
+/// (markdown.glisk: a `for` over `md_doc(EXPR)`, its texts `md`), so a host needs nothing more
+/// to bind, measure or draw it. Its click is each text's links'; its other properties are the
+/// column's.
+fn markdown(body: Expr, at: Span, mut props: Props) -> Result<Elem, Diag> {
+    /// The template's lines are numbered far past any widget's: an element's id is its line, and
+    /// the template is many elements on one line of the widget.
+    const FAR: u32 = 100_000;
+    let mut lines = Vec::new();
+    for (n, raw) in include_str!("markdown.glisk").lines().enumerate() {
+        let n = at.line + FAR * (n as u32 + 1);
+        let chars: Vec<char> = raw.chars().collect();
+        let indent = chars.iter().take_while(|c| **c == ' ').count();
+        let (toks, _) = lex_line(&chars, n, indent, false)?;
+        lines.push(Line { indent, toks, end: Span { line: n, col: chars.len() as u32 + 1 } });
+    }
+    let mut p = LineParser { lines, i: 0, diags: Vec::new(), elifs: Vec::new() };
+    let mut kids = p.block(0);
+    if let Some(d) = p.diags.into_iter().next() {
+        return Err(Diag::new(at, d.msg));
+    }
+    fn links(es: &mut [Elem], link: &Click) {
+        for e in es {
+            if e.props.md.written() {
+                e.props.link = link.clone();
+            }
+            links(&mut e.kids, link);
+            if let Kind::If { otherwise, .. } = &mut e.kind {
+                links(otherwise, link);
+            }
+        }
+    }
+    let link = std::mem::take(&mut props.link);
+    if !link.is_empty() {
+        links(&mut kids, &link);
+    }
+    if let Some(Kind::For { list, .. }) = kids.first_mut().map(|e| &mut e.kind) {
+        *list = Expr { at: body.at, kind: ExprKind::Call("md_doc".into(), vec![body]) };
+    }
+    // with a height: a list of its blocks, which scrolls (a long text in a popover)
+    if let Some(i) = props.css.iter().position(|a| a.name == "height" && !matches!(a.value.kind, ExprKind::Text(_))) {
+        props.height = Some(props.css.remove(i).value);
+        if let Some(Elem { kind: Kind::For { var, index, list }, kids: rows, at: fat, .. }) = kids.pop().filter(|e| matches!(e.kind, Kind::For { .. })) {
+            let item = Elem { kind: Kind::List { var, index, list, click: Click::default(), moves: Click::default(), sel: None, drag: None, drop: Click::default() }, at: fat, props, kids: rows };
+            return Ok(item);
+        }
+        return Err(Diag::new(at, "markdown's template starts with its `for`"));
+    }
+    Ok(Elem { kind: Kind::Column, at, props, kids })
 }
 
 /// The keys a widget may declare: gpui's names, with `ctrl-`, `alt-` and `shift-` before them.
@@ -2945,6 +3021,20 @@ fn old_word(w: &str, head: &str) -> Option<String> {
 /// The new syntax's attributes that are not CSS (`selected=`, `max=`, `zoom=z`, …): read into
 /// the element's own slots. False when `name` is not one.
 fn glisk_attr(t: &mut Toks, name: &str, head: &str, p: &mut Props) -> Result<bool, Diag> {
+    // a diff's own attributes (its `wrap=` is a value, not the CSS of a text's or a row's)
+    if head == "diff" && DIFF_ATTRS.contains(&name) {
+        let at = t.at();
+        while !t.is_sym("=") {
+            t.next();
+        }
+        t.next();
+        if p.diff.iter().any(|d| d.0 == name) {
+            return Err(Diag::new(at, format!("`{name}` is given twice")));
+        }
+        let v = t.unary()?;
+        p.diff.push((name.to_string(), v, at));
+        return Ok(true);
+    }
     let heads: &[&str] = match name {
         "selected" => &["button", "list"],
         "max" => &["bar", "chart"],

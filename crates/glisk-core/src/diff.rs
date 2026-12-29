@@ -389,3 +389,111 @@ fn parse_one(text: &str) -> Value {
     let removed: usize = files.iter().map(|f| f.removed).sum();
     Value::obj(vec![("files", Value::List(out_files)), ("rows", Value::List(rows)), ("split", Value::List(split)), ("tree", Value::List(tree)), ("stops", Value::List(stops)), ("added", Value::Num(added as f64)), ("removed", Value::Num(removed as f64)), ("longest", Value::Num(longest_all as f64))])
 }
+
+/// `read: "diff-stat"`: what `git diff --raw --numstat -M -z` prints, as the files of a diff
+/// without their lines (a host reads the lines itself, a file at a time):
+///
+/// ```text
+/// {"files": [{"path", "old_path", "status", "added", "removed", "binary"}], "added", "removed"}
+/// ```
+/// `status` is git's letter (M, A, D, R, C, T); `old_path` is the path before a rename or copy
+/// ("" otherwise); a binary file has `binary` true and no counts. Files keep git's order.
+pub fn parse_stat(text: &str) -> Value {
+    struct F {
+        path: String,
+        old_path: String,
+        status: String,
+        added: f64,
+        removed: f64,
+        binary: bool,
+    }
+    let mut files: Vec<F> = Vec::new();
+    let mut toks = text.split('\0').map(|t| t.trim_start_matches('\n'));
+    // numstat counts may come before their raw record (never with git, but cheaply handled)
+    let mut counts: Vec<(String, Option<(f64, f64)>)> = Vec::new();
+    while let Some(t) = toks.next() {
+        if t.is_empty() {
+            continue;
+        }
+        if let Some(raw) = t.strip_prefix(':') {
+            let letter = raw.split(' ').next_back().unwrap_or("").chars().next().unwrap_or('M');
+            let status = letter.to_string();
+            let first = toks.next().unwrap_or("").to_string();
+            let (old_path, path) = if matches!(letter, 'R' | 'C') { (first, toks.next().unwrap_or("").to_string()) } else { (String::new(), first) };
+            files.push(F { path, old_path, status, added: 0.0, removed: 0.0, binary: false });
+            continue;
+        }
+        let mut parts = t.splitn(3, '\t');
+        let (a, r, p) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
+        let Some(p) = p else { continue };
+        let path = if p.is_empty() {
+            let _old = toks.next();
+            toks.next().unwrap_or("").to_string()
+        } else {
+            p.to_string()
+        };
+        let n = match (a.parse::<f64>(), r.parse::<f64>()) {
+            (Ok(a), Ok(r)) => Some((a, r)),
+            _ => None,
+        };
+        counts.push((path, n));
+    }
+    for (path, n) in counts {
+        let Some(f) = files.iter_mut().find(|f| f.path == path) else { continue };
+        match n {
+            Some((a, r)) => {
+                f.added = a;
+                f.removed = r;
+            }
+            None => f.binary = true,
+        }
+    }
+    let (added, removed) = files.iter().fold((0.0, 0.0), |(a, r), f| (a + f.added, r + f.removed));
+    Value::obj(vec![
+        ("files", Value::List(files.into_iter().map(|f| Value::obj(vec![
+            ("path", Value::s(f.path)),
+            ("old_path", Value::s(f.old_path)),
+            ("status", Value::s(f.status)),
+            ("added", Value::Num(f.added)),
+            ("removed", Value::Num(f.removed)),
+            ("binary", Value::Bool(f.binary)),
+        ])).collect())),
+        ("added", Value::Num(added)),
+        ("removed", Value::Num(removed)),
+    ])
+}
+
+/// A `diff`'s files as given (`files=`): (status, path, old path, added, removed, binary).
+pub fn stat_files(files: &Value) -> Vec<(String, String, String, f64, f64, bool)> {
+    let Value::List(fs) = files else { return Vec::new() };
+    fs.iter()
+        .filter_map(|f| {
+            let s = |k: &str| f.get(k).map(|v| v.display()).unwrap_or_default();
+            let path = s("path");
+            if path.is_empty() {
+                return None;
+            }
+            let n = |k: &str| f.get(k).and_then(|v| v.num()).unwrap_or(0.0);
+            let status = Some(s("status")).filter(|x| !x.is_empty()).unwrap_or_else(|| "M".into());
+            Some((status, path, s("old_path"), n("added"), n("removed"), matches!(f.get("binary"), Some(Value::Bool(true)))))
+        })
+        .collect()
+}
+
+/// A `diff`'s one-line summary for hosts that do not read git: what it compares, then its files'
+/// count and counts ("main...feature · 3 files +12 −4").
+pub fn shown_summary(attrs: &[(&'static str, Value)]) -> String {
+    let get = |k: &str| attrs.iter().find(|a| a.0 == k).map(|a| a.1.display()).unwrap_or_default();
+    let what = match (get("range"), get("base"), get("head")) {
+        (r, _, _) if !r.is_empty() => r,
+        (_, b, h) if !h.is_empty() => format!("{b}..{h}"),
+        (_, b, _) => format!("{b} (working tree)"),
+    };
+    let files = attrs.iter().find(|a| a.0 == "files").map(|a| stat_files(&a.1)).unwrap_or_default();
+    let (a, r) = files.iter().fold((0.0, 0.0), |(a, r), f| (a + f.3, r + f.4));
+    let mut out = format!("± {what}");
+    if !files.is_empty() {
+        out.push_str(&format!(" · {} file{} +{} −{}", files.len(), if files.len() == 1 { "" } else { "s" }, crate::json::fmt_num(a), crate::json::fmt_num(r)));
+    }
+    out
+}

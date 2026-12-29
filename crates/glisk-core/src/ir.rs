@@ -12,6 +12,7 @@
 //!   input: "placeholder": EXPR, "state": name, "enter": CLICK
 //!   for: "var", "index"?, "list": EXPR       list: "var", "index"?, "list": EXPR, "click": CLICK, "move": CLICK?, "as": NAME?, "drag": EXPR?, "drop": CLICK?
 //!   key: "name", "label"?, "click": CLICK     if: "cond": EXPR, "else": [ELEM...]
+//!   diff: "args": [[name, EXPR]...] (dir range base head file files side wrap all, those written)
 //!   row, column, dot: nothing more; `use` is resolved when parsed and not written
 //! props: gap width height max selected at wrap_if wrap_lines icon code scroll: EXPR; "wrap": true; "follow": true; "max_world": true; "hover": [STATE, EXPR, …];
 //!        "flags": [[name, EXPR or null]...]  the behavioural words (md scrolls hollow rail fixed
@@ -38,7 +39,7 @@ use crate::json::Value;
 use crate::syntax::{Action, Click, Elem, Expr, ExprKind, Kind, TextPart};
 
 /// The IR's version: raised when its form changes in a way an older binder cannot read.
-pub const VERSION: f64 = 35.0;
+pub const VERSION: f64 = 36.0;
 
 pub fn widget(c: &Checked) -> Value {
     let w = &c.widget;
@@ -198,6 +199,7 @@ fn elem(e: &Elem) -> Value {
                 m.push(("click", click(c)));
             }
         }
+        Kind::Diff { args } => m.push(("args", Value::List(args.iter().map(|(n, x)| Value::List(vec![Value::s(n), expr(x)])).collect()))),
         Kind::Dot | Kind::Use(_) => {}
     }
     let p = &e.props;

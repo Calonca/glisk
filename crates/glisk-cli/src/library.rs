@@ -283,8 +283,14 @@ pub enum Read {
     Lines,
     /// A list of records, one per line, split at tabs into these columns; `true`: read as a number.
     Columns(Vec<(String, bool)>),
+    /// The same, but records end with a NUL (`git log -z`), so the last column may hold lines
+    /// and tabs (a commit's message body).
+    Records(Vec<(String, bool)>),
     /// A unified diff made into files and rows: [`crate::diff`].
     Diff,
+    /// `git diff --raw --numstat -M -z` made into the diff's files and their counts, without
+    /// their lines: [`crate::diff::parse_stat`].
+    DiffStat,
     /// JSON lines: a list of values, one per line (blank lines skipped; a line that is not JSON
     /// becomes `{"error", "line"}`, so one bad line does not lose the rest).
     Jsonl,
@@ -341,6 +347,9 @@ pub struct Package {
     pub source: Option<Source>,
     /// Seconds between runs of the commands (a host source keeps itself current).
     pub every: Option<f64>,
+    /// `sooner`: `{"every": N, "while": "a.b"}`: the next run after N seconds instead, while that
+    /// place in the data is set (a number not 0, a text or list not empty, true): checks running.
+    pub sooner: Option<(f64, String)>,
     /// What buttons may run (`button "Stop" run stop a.id`), by name; `refresh` is built in.
     pub actions: Vec<(String, Act)>,
 }
@@ -389,12 +398,13 @@ fn command(v: &Value, what: &str) -> Result<Command, String> {
         Some(Some("text")) => Read::Text,
         Some(Some("lines")) => Read::Lines,
         Some(Some("diff")) => Read::Diff,
+        Some(Some("diff-stat")) => Read::DiffStat,
         Some(Some("jsonl")) => Read::Jsonl,
         Some(Some("paths")) => Read::Paths,
         Some(Some("images")) => Read::Images,
-        Some(Some("columns")) => {
+        Some(Some(r @ ("columns" | "records"))) => {
             let Some(Value::List(cols)) = m.get("columns") else {
-                return Err(format!("{what}: \"read\": \"columns\" needs \"columns\": [\"name\", \"time:number\", ...]"));
+                return Err(format!("{what}: \"read\": \"{r}\" needs \"columns\": [\"name\", \"time:number\", ...]"));
             };
             let mut out = Vec::new();
             for c in cols {
@@ -411,12 +421,12 @@ fn command(v: &Value, what: &str) -> Result<Command, String> {
             if out.is_empty() {
                 return Err(format!("{what}.columns: name at least one column"));
             }
-            Read::Columns(out)
+            if r == "records" { Read::Records(out) } else { Read::Columns(out) }
         }
-        _ => return Err(format!("{what}.read is json, jsonl, text, lines, columns, diff or paths")),
+        _ => return Err(format!("{what}.read is json, jsonl, text, lines, columns, records, diff, diff-stat or paths")),
     };
-    if m.contains_key("columns") && !matches!(read, Read::Columns(_)) {
-        return Err(format!("{what}: \"columns\" goes with \"read\": \"columns\""));
+    if m.contains_key("columns") && !matches!(read, Read::Columns(_) | Read::Records(_)) {
+        return Err(format!("{what}: \"columns\" goes with \"read\": \"columns\" or \"records\""));
     }
     let cwd = match m.get("cwd") {
         None => None,
@@ -437,11 +447,12 @@ fn command_value(c: &Command) -> Value {
         Read::Text => p.push(("read", Value::s("text"))),
         Read::Lines => p.push(("read", Value::s("lines"))),
         Read::Diff => p.push(("read", Value::s("diff"))),
+        Read::DiffStat => p.push(("read", Value::s("diff-stat"))),
         Read::Jsonl => p.push(("read", Value::s("jsonl"))),
         Read::Paths => p.push(("read", Value::s("paths"))),
         Read::Images => p.push(("read", Value::s("images"))),
-        Read::Columns(cols) => {
-            p.push(("read", Value::s("columns")));
+        Read::Columns(cols) | Read::Records(cols) => {
+            p.push(("read", Value::s(if matches!(c.read, Read::Records(_)) { "records" } else { "columns" })));
             p.push(("columns", Value::List(cols.iter().map(|(n, num)| Value::s(if *num { format!("{n}:number") } else { n.clone() })).collect())));
         }
     }
@@ -544,6 +555,7 @@ impl Command {
             Read::Text => Ok(Value::s(text.strip_suffix('\n').unwrap_or(&text))),
             Read::Lines => Ok(Value::List(lines().into_iter().map(Value::s).collect())),
             Read::Diff => Ok(crate::diff::parse(&text)),
+            Read::DiffStat => Ok(crate::diff::parse_stat(&text)),
             Read::Paths => Ok(nest_paths(&text)),
             // a relative path is the command's (its `cwd`, else where glisk runs)
             Read::Images => Ok(Value::List(
@@ -574,9 +586,15 @@ impl Command {
                     .map(|(i, l)| crate::json::parse(l).unwrap_or_else(|e| Value::obj(vec![("error", Value::s(e.msg)), ("line", Value::Num((i + 1) as f64))])))
                     .collect(),
             )),
-            Read::Columns(cols) => {
+            Read::Columns(cols) | Read::Records(cols) => {
                 let mut rows = Vec::new();
-                for (n, line) in lines().into_iter().enumerate() {
+                // records: each ends with a NUL; a newline at a record's start or end is git's
+                let recs: Vec<&str> = if matches!(self.read, Read::Records(_)) {
+                    text.split('\0').map(|r| r.trim_matches('\n')).filter(|r| !r.is_empty()).collect()
+                } else {
+                    lines()
+                };
+                for (n, line) in recs.into_iter().enumerate() {
                     let mut parts = line.splitn(cols.len(), '\t');
                     let mut rec = BTreeMap::new();
                     for (name, num) in cols {
@@ -652,6 +670,24 @@ impl Package {
         if every.is_some() && !matches!(source, Some(Source::Run(_) | Source::Named(_))) {
             return Err("`every` goes with `run`".into());
         }
+        let sooner = match m.get("sooner") {
+            None => None,
+            Some(Value::Obj(o)) => {
+                let n = match o.get("every") {
+                    Some(Value::Num(n)) if *n >= 0.25 => *n,
+                    _ => return Err("`sooner.every` is a number of seconds, at least 0.25".into()),
+                };
+                let w = match o.get("while") {
+                    Some(Value::Str(w)) if !w.is_empty() => w.clone(),
+                    _ => return Err("`sooner.while` names a place in the data, as \"pr.running\"".into()),
+                };
+                if every.is_none() {
+                    return Err("`sooner` goes with `every`".into());
+                }
+                Some((n, w))
+            }
+            Some(_) => return Err("`sooner` is {\"every\": seconds, \"while\": \"a place in the data\"}".into()),
+        };
         let mut actions = Vec::new();
         match m.get("actions") {
             None => {}
@@ -662,6 +698,9 @@ impl Package {
                     }
                     if name == "refresh" {
                         return Err("`refresh` is built in (it runs the source again) and is not declared".into());
+                    }
+                    if name == "browse" {
+                        return Err("`browse` is built in (the host opens a web address in the person's browser) and is not declared".into());
                     }
                     let what = format!("actions.{name}");
                     let Value::Obj(am) = a else { return Err(format!("{what} is an object, as {{\"run\": [\"cmd\", \"arg\"]}}")) };
@@ -707,7 +746,7 @@ impl Package {
         if source.is_none() && actions.is_empty() {
             return Err("a package needs `host`, `run` or `actions`".into());
         }
-        let p = Package { params, source, every, actions };
+        let p = Package { params, source, every, sooner, actions };
         // every {name} in a command is declared
         for (where_, c) in p.commands() {
             for w in c.run.iter().chain(c.cwd.iter()) {
@@ -791,6 +830,9 @@ impl Package {
         if let Some(e) = self.every {
             pairs.push(("every", Value::Num(e)));
         }
+        if let Some((n, w)) = &self.sooner {
+            pairs.push(("sooner", Value::obj(vec![("every", Value::Num(*n)), ("while", Value::s(w))])));
+        }
         if !self.actions.is_empty() {
             let acts = self
                 .actions
@@ -843,10 +885,11 @@ impl Package {
                 Read::Text => format!("{s} (text)"),
                 Read::Lines => format!("{s} (lines)"),
                 Read::Diff => format!("{s} (a diff)"),
+                Read::DiffStat => format!("{s} (a diff's files)"),
                 Read::Jsonl => format!("{s} (JSON lines)"),
                 Read::Paths => format!("{s} (paths)"),
                 Read::Images => format!("{s} (images)"),
-                Read::Columns(cols) => format!("{s} (columns {})", cols.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", ")),
+                Read::Columns(cols) | Read::Records(cols) => format!("{s} ({} {})", if matches!(c.read, Read::Records(_)) { "records" } else { "columns" }, cols.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", ")),
             }
         };
         let every = crate::json::fmt_num(self.every.unwrap_or(DEFAULT_EVERY));
@@ -1045,6 +1088,29 @@ impl Package {
 
     /// The data from the source's outputs (in plan order), with the parameters added. With the
     /// previous data, the parts an `into` action fills are kept as they were.
+    /// Seconds until the source runs again, after it gave `data`: `sooner`'s while its place in
+    /// the data is set, else `every`.
+    pub fn next_every(&self, data: &Value) -> Option<f64> {
+        let every = self.every?;
+        let Some((n, path)) = &self.sooner else { return Some(every) };
+        let mut v = Some(data);
+        for part in path.split('.') {
+            v = match v {
+                Some(Value::Obj(m)) => m.get(part),
+                _ => None,
+            };
+        }
+        let set = match v {
+            Some(Value::Num(x)) => *x != 0.0,
+            Some(Value::Str(s)) => !s.is_empty(),
+            Some(Value::List(l)) => !l.is_empty(),
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Obj(o)) => !o.is_empty(),
+            _ => false,
+        };
+        Some(if set { *n } else { every })
+    }
+
     pub fn build_source(&self, values: &BTreeMap<String, String>, outputs: &[Output], previous: Option<&Value>) -> Result<Value, String> {
         let plan = self.plan_source(values)?;
         if outputs.len() != plan.len() {

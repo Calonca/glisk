@@ -167,6 +167,23 @@ function nodeHtml(n, icons) {
       const dropped = n.dropped ? `<i class="dropped" hidden${clickAttrs(n.dropped)}></i>` : "";
       return `<div class="ls${cls}" data-id="${id}"${h}${at}${scroll}${drop}>${rows}${dropped}</div>`;
     }
+    case "diff": {
+      // a diff without git (as html.rs): what it compares, then a table of its files as given
+      const get = (k) => (n[k] == null ? "" : display(n[k]));
+      const what = get("range") || (get("head") ? `${get("base")}..${get("head")}` : `${get("base")} (working tree)`);
+      const files = (Array.isArray(n.files) ? n.files : []).filter((f) => f && display(f.path ?? "") !== "");
+      const num = (x) => (typeof x === "number" ? x : 0);
+      let head = `± ${what}`;
+      if (files.length) head += ` · ${files.length} file${files.length === 1 ? "" : "s"} +${fmtNum(files.reduce((a, f) => a + num(f.added), 0))} −${fmtNum(files.reduce((a, f) => a + num(f.removed), 0))}`;
+      const rows = files.map((f) => {
+        const old = f.old_path == null ? "" : display(f.old_path);
+        const name = old ? `${old} → ${display(f.path)}` : display(f.path);
+        const counts = f.binary === true ? "binary" : `+${fmtNum(num(f.added))} −${fmtNum(num(f.removed))}`;
+        return `<tr><td>${esc(display(f.status ?? "") || "M")}</td><td>${esc(name)}</td><td class="n">${esc(counts)}</td></tr>`;
+      }).join("");
+      const fill = fills || n.h == null ? ' data-fill=""' : "";
+      return `<div class="df${cls}" data-id="${id}" data-dir="${esc(get("dir"))}"${fill}${style(`${ws}${n.h != null ? `height:${px(n.h)}px;` : ""}`)}><div class="dfh">${esc(head)}</div><table>${rows}</table></div>`;
+    }
     case "item":
       return `<div class="it${n.selected ? " on" : ""}" data-id="${id}"${clickAttrs(n)}${hv}${n.drag !== undefined ? ` data-drag="${esc(jsonOf(n.drag))}"` : ""}>${kids()}</div>`;
     case "image": {
@@ -181,7 +198,7 @@ function nodeHtml(n, icons) {
       const [first, ...rest] = n.kids ?? [];
       const inner = rest.map((k) => node(k, icons)).join("");
       const out = clickAttrs(n);
-      return `<div class="pop${cls}" data-id="${id}"${n.open ? ' data-open=""' : ""}>${first ? node(first, icons) : ""}${n.open ? `<div class="pc">${inner}</div>${out ? `<i hidden class="pout"${out}></i>` : ""}` : ""}</div>`;
+      return `<div class="pop${cls}" data-id="${id}"${n.open ? ' data-open=""' : ""}>${first ? node(first, icons) : ""}${n.open ? `<div class="pc"${rest.some((k) => k.w != null) ? ' style="max-width:90vw"' : ""}>${inner}</div>${out ? `<i hidden class="pout"${out}></i>` : ""}` : ""}</div>`;
     }
     case "row":
       return `<div class="r${n.wrap ? " w" : ""}${cls}" data-id="${id}" style="gap:${px(n.gap)}px;${ws}"${hv}${clickAttrs(n)}>${kids()}${pointed}</div>`;

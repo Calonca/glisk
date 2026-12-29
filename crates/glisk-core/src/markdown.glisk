@@ -1,0 +1,36 @@
+for md_b in md_doc(md_text)
+  if md_b.kind == "heading"
+    text md_b.text md white-space="normal" font-weight=600 font-size=(18 if md_b.level == 1 else 16 if md_b.level == 2 else 14)
+  else if md_b.kind == "list"
+    row gap=6 align-items="flex-start"
+      if md_b.level > 0
+        text "" width=(md_b.level * 14)
+      text "{md_b.number}." if md_b.number > 0 else "•" muted width=(10 if not (md_b.number > 0) else 18 if md_b.number < 10 else 26 if md_b.number < 100 else measure("{md_b.number}.", "") + 2)
+      text md_b.text fill md white-space="normal"
+  else if md_b.kind == "task"
+    row gap=6 align-items="flex-start"
+      if md_b.level > 0
+        text "" width=(md_b.level * 14)
+      text "☑" if md_b.done else "☐" muted
+      text md_b.text fill md white-space="normal"
+  else if md_b.kind == "quote"
+    column border-left-width=2 border-color="border" padding-left=10
+      text md_b.text muted md white-space="normal"
+  else if md_b.kind == "code"
+    row tint overflow-x="auto"
+      column gap=0 padding=8 width=(max(md_b.lines, len(it)) * 7.2 + 24)
+        for md_l in md_b.lines
+          text md_l if md_l != "" else " " mono code=md_b.lang
+  else if md_b.kind == "table"
+    row overflow-x="auto"
+      column gap=2
+        for md_r in md_b.rows
+          row gap=0
+            for md_c, md_i in md_r.cells
+              text md_c md strong if md_r.header width=(max(md_b.rows, len(get(it.cells, md_i))) * 7.2 + 16) text-align=("right" if get(md_b.align, md_i) == "right" else "center" if get(md_b.align, md_i) == "center" else "left")
+  else if md_b.kind == "rule"
+    row height=1 background-color="border"
+  else if md_b.kind == "blank"
+    row height=2
+  else
+    text md_b.text md white-space="normal"
