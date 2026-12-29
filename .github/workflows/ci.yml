@@ -58,5 +58,8 @@ jobs:
       - name: Diff view test
         run: node diff-test.mjs
 
+      - name: List room test
+        run: node list-room-test.mjs
+
       - name: Check the installer's syntax
         run: bash -n install.sh
