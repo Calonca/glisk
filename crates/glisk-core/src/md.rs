@@ -268,7 +268,8 @@ mod tests {
 /// (`---`) and blank. Fence lines and a table's `|---|` line give no row.
 /// `md_blocks(lines, true)`: a fenced code block as one block (`lines`, its lines) and a table as
 /// one (`rows`: `{cells, header}`), so each can scroll sideways on its own. A table row's `align`:
-/// each column's alignment from its `|:--|:-:|--:|` line (left, center, right).
+/// each column's alignment from its `|:--|:-:|--:|` line (left, center, right); a table's `cols`:
+/// its columns' widths (`table_cols`).
 pub fn whole_blocks(lines: &[String]) -> Vec<crate::json::Value> {
     use crate::json::Value;
     let mut out: Vec<Value> = Vec::new();
@@ -298,7 +299,55 @@ pub fn whole_blocks(lines: &[String]) -> Vec<crate::json::Value> {
         }
         out.push(Value::Obj(n));
     }
+    for b in out.iter_mut() {
+        let Value::Obj(m) = b else { continue };
+        if let Some(cols) = m.get("rows").map(table_cols) {
+            m.insert("cols".into(), cols);
+        }
+    }
     out
+}
+
+/// A column no wider than this for its text alone: a longer one wraps.
+const COL_MOST: f64 = 480.0;
+/// A text no wider than this stays on one line.
+const COL_SHORT: f64 = 130.0;
+/// Where the table has less room, a longer text's column keeps this, or its longest word up to the most.
+const COL_LEAST: (f64, f64) = (80.0, 240.0);
+
+/// A table's columns, each `{width, least}` in pixels: as wide as its widest cell is drawn (a
+/// link's label without its address, no marks), and the least it gives way to by wrapping
+/// (rt.js `tableCols` the same).
+fn table_cols(rows: &crate::json::Value) -> crate::json::Value {
+    use crate::json::Value;
+    let Value::List(rows) = rows else { return Value::List(vec![]) };
+    let mut cols: Vec<(f64, f64)> = Vec::new();
+    for r in rows {
+        let bold = matches!(r.get("header"), Some(Value::Bool(true)));
+        let Some(Value::List(cells)) = r.get("cells") else { continue };
+        for (i, c) in cells.iter().enumerate() {
+            // the text's width and its longest word's
+            let (mut all, mut word, mut longest) = (0.0, 0.0, 0.0f64);
+            for run in runs(&c.display()) {
+                for ch in run.text.chars() {
+                    // (code in a text is drawn a little wider than the layout has it)
+                    let w = crate::layout::letters_width(ch.encode_utf8(&mut [0; 4]), 13.0, run.mono, bold || run.b) * if run.mono { 1.06 } else { 1.0 };
+                    all += w;
+                    word = if ch == ' ' { 0.0 } else { word + w };
+                    longest = longest.max(word);
+                }
+            }
+            // (a text wraps 4 % short of its room: layout.rs `wrap_px`)
+            let px = |w: f64| (w / 0.96).ceil() + 1.0;
+            let width = px(all).min(COL_MOST);
+            let least = if width <= COL_SHORT { width } else { width.min(px(longest).clamp(COL_LEAST.0, COL_LEAST.1)) };
+            if i == cols.len() {
+                cols.push((0.0, 0.0));
+            }
+            cols[i] = (cols[i].0.max(width), cols[i].1.max(least));
+        }
+    }
+    Value::List(cols.into_iter().map(|(w, l)| Value::obj(vec![("width", Value::Num(w)), ("least", Value::Num(l))])).collect())
 }
 
 /// A fence's info (a ``` line; one with more backticks in it is code in a paragraph).

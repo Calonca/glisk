@@ -85,7 +85,7 @@ pub fn mono_em(c: char) -> f64 {
     if (c as u32) >= 0x2E80 { em(c) } else { 0.6 }
 }
 
-fn letters_width(s: &str, size: f64, mono: bool, bold: bool) -> f64 {
+pub(crate) fn letters_width(s: &str, size: f64, mono: bool, bold: bool) -> f64 {
     if mono {
         return s.chars().map(mono_em).sum::<f64>() * size;
     }

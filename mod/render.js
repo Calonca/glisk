@@ -387,6 +387,7 @@ function textEl(s, st, t, wrap = false, exact = false, runs = null, at = null, m
     el = el.flex().flex_row().flex_wrap().children(pieces);
     if (exact) el = el.line_height(`${Math.round(size * 1.4)}px`);
     if (right) el = el.justify_end();
+    else if (cssOf(st)["text-align"] === "center") el = el.justify_center();
     return el;
   }
   // (`md` without marks, wrapped: a text like any other)
@@ -1286,11 +1287,11 @@ function nodeEl(n, t, opts, parent = "column") {
           // under a chat's code block)
           // (both axes, though nothing in it goes up and down: an area of the x axis alone also takes
           // an up and down wheel as sideways, while the list scrolls by the same turn)
-          const area = h_flex().id(`${n.id}-x`).gap(n.gap).w_full().min_w(0).when(n.over !== false, (e) => e.pb(SCROLL_BAR)).overflow_scroll().items_center().children(kids().map((k) => k.flex_none()));
+          const area = h_flex().id(`${n.id}-x`).gap(n.gap).w_full().min_w(0).when(n.over !== false, (e) => e.pb(SCROLL_BAR)).overflow_scroll().items_center().children(sideKids(n, kids()));
           // (no bar on a row drawn only to be measured: it has the bar's room, and a bar of its own
           // would pair with nothing: "drives nothing")
           el = div().relative().w_full().min_w(0).child(area).when(n.over !== false && !opts.measuring, (e) => e.child(Scrollbar.horizontal(`${n.id}-x`).absolute().inset_0()));
-        } else el = hovering(panRow(n, kids().map((k) => k.flex_none()), opts, t), n, opts);
+        } else el = hovering(panRow(n, sideKids(n, kids()), opts, t), n, opts);
         break;
       }
       const rowWs = opts.boxW > 0 && !n.wrap && hasMultiRuns(n) ? rowChildWidths(n, opts.boxW) : null;
@@ -1618,6 +1619,11 @@ const SCROLL_BAR = 12;
 // a `row scrolls` bar being dragged: {form, id, x, width}
 let rowBarDrag = null;
 
+// A `row scrolls`' children: at their widths, but one with a `flex` (a table) as wide as the room,
+// within its `min-width` and `max-width`.
+const flexes = (k) => (k.css?.flex ?? k.css?.["flex-grow"] ?? 0) > 0;
+const sideKids = (n, els) => els.map((el, i) => (flexes(n.kids[i]) ? el : el.flex_none()));
+
 // `row scrolls`: its children at their widths, panned sideways by Shift+wheel, a sideways swipe
 // or its bar (dragged or clicked). A plain wheel is left to what is around it (the page, a list):
 // a native sideways area takes it once nothing in it scrolls up and down (a board's column
@@ -1634,6 +1640,8 @@ function panRow(n, kids, opts, t) {
   // each list has a height to show rows in (else they were centred, no rows drawn)
   const tall = elastic(n);
   let inner = h_flex().flex_none().gap(n.gap).ml(-st.x).children(kids);
+  // (what flexes in it has this row's room to share; its `min-width` keeps it wider)
+  if (n.kids?.some(flexes)) inner = inner.min_w("100%").max_w(Math.max(st.room, n.kids.reduce((a, k) => a + (k.w ?? k.css?.["min-width"] ?? 0), n.gap * (n.kids.length - 1))));
   inner = (tall ? inner.items_stretch() : inner.items_center())
     .on_size_change((size, cx) => {
       const w = size.width / z();

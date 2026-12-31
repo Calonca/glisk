@@ -23,11 +23,11 @@ for md_b in md_doc(md_text)
           text md_l if md_l != "" else " " mono code=md_b.lang
   else if md_b.kind == "table"
     row overflow-x="auto"
-      column gap=2
+      column gap=4 flex=1 min-width=(sum(md_b.cols, it.least) + 16 * (len(md_b.cols) - 1)) max-width=(sum(md_b.cols, it.width) + 16 * (len(md_b.cols) - 1))
         for md_r in md_b.rows
-          row gap=0
-            for md_c, md_i in md_r.cells
-              text md_c md strong if md_r.header width=(max(md_b.rows, len(get(it.cells, md_i))) * 7.2 + 16) text-align=("right" if get(md_b.align, md_i) == "right" else "center" if get(md_b.align, md_i) == "center" else "left")
+          row gap=16 align-items="start"
+            for md_k, md_i in md_b.cols
+              text (get(md_r.cells, md_i) ?? "") md white-space="normal" strong if md_r.header flex=(md_k.width / 10) min-width=(md_k.least) text-align=("right" if get(md_b.align, md_i) == "right" else "center" if get(md_b.align, md_i) == "center" else "left")
   else if md_b.kind == "rule"
     row height=1 background-color="border"
   else if md_b.kind == "blank"
