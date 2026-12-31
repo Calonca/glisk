@@ -133,6 +133,7 @@ These Node scripts check the other targets (the first needs the WASM build, the 
     node html-click-test.mjs     # clicks in a page made by `glisk html --page`
     node page-keys-test.mjs      # which list the paging keys move, in the mod's render.js
     node list-room-test.mjs      # a list taller than its pane shrinks to it, in the mod's render.js
+    node side-scroll-test.mjs    # an up and down wheel over a wide table is its list's, in the mod's render.js
     node diff-switch-test.mjs    # a diff follows the range it is given, in the mod's main.js
     node popover-press-test.mjs  # which presses close a popover, in the mod's render.js
 

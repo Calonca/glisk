@@ -1284,7 +1284,9 @@ function nodeEl(n, t, opts, parent = "column") {
         if (opts.inRow) {
           // (children that fit, as bind.js placed them: no bar and no room for one, an empty band
           // under a chat's code block)
-          const area = h_flex().id(`${n.id}-x`).gap(n.gap).w_full().min_w(0).when(n.over !== false, (e) => e.pb(SCROLL_BAR)).overflow_x_scroll().items_center().children(kids().map((k) => k.flex_none()));
+          // (both axes, though nothing in it goes up and down: an area of the x axis alone also takes
+          // an up and down wheel as sideways, while the list scrolls by the same turn)
+          const area = h_flex().id(`${n.id}-x`).gap(n.gap).w_full().min_w(0).when(n.over !== false, (e) => e.pb(SCROLL_BAR)).overflow_scroll().items_center().children(kids().map((k) => k.flex_none()));
           // (no bar on a row drawn only to be measured: it has the bar's room, and a bar of its own
           // would pair with nothing: "drives nothing")
           el = div().relative().w_full().min_w(0).child(area).when(n.over !== false && !opts.measuring, (e) => e.child(Scrollbar.horizontal(`${n.id}-x`).absolute().inset_0()));
