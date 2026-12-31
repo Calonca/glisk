@@ -26,7 +26,8 @@ glisk: small UIs in a tiny language
 
   glisk icon  WIDGET [DATA]               the icon of the widget's tab (its canvas on the `tab` layer) as
                                            JSON, `null` when it has none; -e 'DRAWING': shapes
-                                           alone, or one or two letters or digits
+                                           alone, or one or two letters or digits; one without
+                                           `color` is drawn as the host's plain icons are
 
   glisk css                               the CSS properties an element takes as attributes
                                            (`padding=8`), with their values

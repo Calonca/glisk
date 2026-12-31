@@ -1470,6 +1470,10 @@ fn a_drawing_given_to_a_tab() {
     for t in ["R", "7b", "é", "e\u{301}", "字", "{", "\"", "\\"] {
         assert!(drawing(t, "{}").unwrap_or_else(|e| panic!("{t}: {e}")).unwrap().contains("label"), "{t}");
     }
+    // a shape without a colour has none: the host's plain icon colour, beside one that has its own
+    let mixed = drawing("circle 8 8 6 hollow\ncircle 8 8 2 color=\"good\"\n", "{}").unwrap().unwrap();
+    assert_eq!(mixed.matches("color").count(), 1, "{mixed}");
+    assert!(!mixed.contains("accent"));
     // what a tab cannot show says why, where it was written
     assert!(drawing("circle 8 8 6\ncircle 8 8 0.2\n", "{}").unwrap_err().starts_with("2:1 too small for a tab"));
     assert!(drawing("label 8 8 \"main\"\n", "{}").unwrap_err().contains("one or two characters"));

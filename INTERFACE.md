@@ -305,6 +305,13 @@ of the widget, and may read its data (no states: it is drawn before the widget w
       circle 8 8 7 color=("good" if $pr.state == "MERGED" else "accent")
       label 8 8 "R" align="center" color="#ffffff"
 
+A shape without `color` has none in what is printed, and a host draws it in the colour of its own
+plain icons there (elsewhere a canvas's shapes are the accent), so this one is monochrome:
+
+    canvas 16 16 layer="tab"
+      circle 8 8 6 hollow stroke=1.75
+      line 8 4.5 8 8.5 stroke=1.75
+
 `glisk icon WIDGET [DATA]` prints it as a `canvas` node with its shapes (see the table above), or
 `null`; without DATA what is missing reads as empty (`--param` still counts). `glisk icon -e
 'DRAWING'` does the same for a drawing that comes with a tab and not with a widget: the shapes
