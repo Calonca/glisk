@@ -24,6 +24,11 @@ glisk: small UIs in a tiny language
   glisk html  WIDGET DATA                 a self-contained HTML fragment (style, markup, and
                                            for a widget with state, the script that binds it)
 
+  glisk icon  WIDGET [DATA]               the icon of the widget's tab (its canvas on the `tab` layer) as
+                                           JSON, `null` when it has none; -e 'DRAWING': shapes
+                                           alone, or one or two letters or digits; one without
+                                           `color` is drawn as the host's plain icons are
+
   glisk css                               the CSS properties an element takes as attributes
                                            (`padding=8`), with their values
   glisk icons [DIR]                       the icon names, or write them as SVG files into DIR
@@ -914,6 +919,32 @@ fn run(a: &Args) -> Result<ExitCode, String> {
             let (name, src) = widget(&need(0, "a widget")?, lib)?;
             let c = compile(&src).map_err(|ds| ds.iter().map(|d| format!("{name}:{}:{}: {}\n", d.at.line, d.at.col, d.msg)).collect::<String>())?;
             println!("{}", glisk::ir::widget(&c).to_json());
+            Ok(ExitCode::SUCCESS)
+        }
+        "icon" => {
+            let (name, text) = widget(&need(0, "a widget or a drawing")?, lib)?;
+            let (src, wrapped) = glisk::tab::source(&text);
+            let c = compile(&src).map_err(|ds| {
+                ds.into_iter().map(|d| if wrapped { glisk::tab::unwrapped(d) } else { d }).map(|d| format!("{name}:{}:{}: {}\n", d.at.line, d.at.col, d.msg)).collect::<String>()
+            })?;
+            // the data shown now, else what is known before the first fetch: the parameters
+            let mut data = a.rest.get(1).map_or(Ok(Value::Obj(Default::default())), |d| read_json(d, "data"))?;
+            if let Value::Obj(m) = &mut data {
+                let p = lib_name(&a.rest[0]).map(|n| package(lib, n)).transpose()?.flatten();
+                let known = p.and_then(|p| p.values(&a.params).ok()).unwrap_or_else(|| a.params.iter().cloned().collect());
+                for (k, v) in known {
+                    if m.get(&k).is_none() {
+                        m.insert(k, Value::s(v));
+                    }
+                }
+            }
+            match glisk::bind::tab(&c, &data, Some(now())) {
+                Some(icon) => {
+                    glisk::tab::drawable(&icon).map_err(|e| format!("{name}: {e}"))?;
+                    println!("{}", icon.to_value().to_json());
+                }
+                None => println!("null"),
+            }
             Ok(ExitCode::SUCCESS)
         }
         "text" | "tree" | "herdr" => {

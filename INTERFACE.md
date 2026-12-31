@@ -295,6 +295,31 @@ so the host can return keyboard focus to itself.
 - The standalone `glisk` mod copies pictures at absolute paths into `.glisk-cache` in
   Herdr's folder.
 
+## A tab's icon
+
+A host that shows widgets in tabs can draw each its own icon. The widget says it with a canvas on
+the `tab` layer, at the start of a line: a square of 8 to 32 units, only looked at. It is not part
+of the widget, and may read its data (no states: it is drawn before the widget was ever opened).
+
+    canvas 16 16 layer="tab"
+      circle 8 8 7 color=("good" if $pr.state == "MERGED" else "accent")
+      label 8 8 "R" align="center" color="#ffffff"
+
+A shape without `color` has none in what is printed, and a host draws it in the colour of its own
+plain icons there (elsewhere a canvas's shapes are the accent), so this one is monochrome:
+
+    canvas 16 16 layer="tab"
+      circle 8 8 6 hollow stroke=1.75
+      line 8 4.5 8 8.5 stroke=1.75
+
+`glisk icon WIDGET [DATA]` prints it as a `canvas` node with its shapes (see the table above), or
+`null`; without DATA what is missing reads as empty (`--param` still counts). `glisk icon -e
+'DRAWING'` does the same for a drawing that comes with a tab and not with a widget: the shapes
+alone, on 16 × 16, or one or two letters or digits (`-e R`). Both, and `glisk check`, refuse what
+cannot be read at 14 px (a detail under a pixel, a word, more than 24 shapes) and what is a picture
+already (a picture's file, a picture character), and say why; a host then keeps the icon it had.
+Draw it from the printed node, once per drawing.
+
 ## Storing a widget with a record
 
     "ui": { "widget": "bar-chart", "source": "<the widget's text when stored>", "data": { ... } }

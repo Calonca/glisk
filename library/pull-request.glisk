@@ -18,6 +18,15 @@ state picked = -1
 state desc = false
 -- the checks listed, under the CI line
 state ci_open = false
+-- the tab's icon: a branch that joins another, purple once merged
+style joins
+  color=("purple" if ($pr.state ?? "") == "MERGED" else "good" if ($pr.state ?? "") == "OPEN" else "accent")
+canvas 16 16 layer="tab"
+  line 4 3 4 13 stroke=1.75 class=joins
+  path "M 12 13 L 12 7 Q 12 3 8 3 L 7 3" hollow stroke=1.75 class=joins
+  circle 4 3 2.25 class=joins
+  circle 4 13 2.25 class=joins
+  circle 12 13 2.25 class=joins
 column gap=8
   let pr_state = $pr.state ?? ""
   let checks = $pr.statusCheckRollup ?? []

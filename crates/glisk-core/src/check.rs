@@ -284,6 +284,9 @@ pub fn check(mut widget: Widget) -> Result<Checked, Vec<Diag>> {
         }
     }
     css(&mut widget.root, &mut css_diags);
+    if let Some(tab) = &mut widget.tab {
+        css(std::slice::from_mut(tab), &mut css_diags);
+    }
     let widget = widget;
     let mut c = Checker { shape: Shape::new(Span::default()), diags: Vec::new(), states: BTreeMap::new(), locals: Vec::new(), widget: &widget, drop_row: None, loops: 0, sels: Vec::new(), in_canvas: false, in_fn: false };
     c.shape.kind = K::Record;
@@ -332,6 +335,9 @@ pub fn check(mut widget: Widget) -> Result<Checked, Vec<Diag>> {
         if !matches!(e.kind, Kind::Let { .. }) {
             c.elem(e);
         }
+    }
+    if let Some(e) = &widget.tab {
+        c.tab_icon(e);
     }
     let unused: Vec<_> = widget.states.iter().filter(|s| !uses_state(&widget.root, &s.name)).map(|s| (s.at, s.name.clone())).collect();
     for (at, name) in unused {
@@ -672,6 +678,10 @@ impl Checker<'_> {
                 self.err(e.at, "a canvas with `layer=\"behind\"` is drawn behind a list's rows: put it right under the `list` line, beside the row");
                 return;
             }
+            Kind::Canvas if p.tab => {
+                self.err(e.at, "the tab's icon (`layer=\"tab\"`) is not inside another element: write it at the start of a line, beside the widget's own");
+                return;
+            }
             Kind::Canvas => {
                 if p.width.is_none() || p.height.is_none() {
                     self.err(e.at, "a canvas names its size, the space its shapes are drawn in: `canvas 400 240`");
@@ -891,6 +901,60 @@ impl Checker<'_> {
     }
 
     /// A block's elements: a `let` in it holds for the rest of the block.
+    /// `canvas 16 16 layer="tab"`: shapes alone, legible in a tab. What is written out is checked
+    /// here, what comes from the data once it is bound (`tab::problem`).
+    fn tab_icon(&mut self, e: &Elem) {
+        let p = &e.props;
+        let lit = |x: &Option<Expr>| match x.as_ref().map(|x| &x.kind) {
+            Some(crate::syntax::ExprKind::Num(n)) => Some(*n),
+            _ => None,
+        };
+        let side = match (lit(&p.width), lit(&p.height)) {
+            (Some(w), Some(h)) if w == h && (8.0..=32.0).contains(&w) => w,
+            _ => {
+                self.err(e.at, "a tab's icon is a small square, 8 to 32 units a side: `canvas 16 16 layer=\"tab\"`");
+                return;
+            }
+        };
+        if p.pan || p.zoom.is_some() || p.view.is_some() || !p.hover.is_empty() || !p.draw.is_empty() {
+            self.err(e.at, "a tab's icon is only looked at: no `pan`, `zoom` or `on_…` there (a click on the tab shows it)");
+        }
+        self.tab_shapes(&e.kids, side);
+        let was = std::mem::replace(&mut self.in_canvas, true);
+        let states = std::mem::take(&mut self.states);
+        let before = self.diags.len();
+        self.block(&e.kids);
+        for d in &mut self.diags[before..] {
+            if let Some(name) = states.keys().find(|n| d.msg.contains(&format!("`{n}`"))) {
+                d.msg = format!("`{name}` is a state: a tab's icon is drawn before its widget is opened, so it reads the data (`$…`) alone");
+            }
+        }
+        self.states = states;
+        self.in_canvas = was;
+    }
+
+    fn tab_shapes(&mut self, es: &[Elem], side: f64) {
+        use crate::syntax::{ExprKind, TextPart};
+        for e in es {
+            match &e.kind {
+                Kind::Shape { click, .. } if !click.is_empty() => self.err(e.at, "a shape of a tab's icon is not clicked: a click there shows the tab"),
+                Kind::Shape { shape, args, .. } => {
+                    let nums: Vec<Option<f64>> = args.iter().map(|a| if let ExprKind::Num(n) = a.kind { Some(n) } else { None }).collect();
+                    let text = args.last().and_then(|a| match &a.kind {
+                        ExprKind::Text(parts) => parts.iter().map(|p| if let TextPart::Lit(s) = p { Some(s.as_str()) } else { None }).collect::<Option<String>>(),
+                        _ => None,
+                    });
+                    if let Some(why) = crate::tab::problem(shape, &nums, text.as_deref(), side) {
+                        self.err(e.at, why);
+                    }
+                }
+                Kind::If { otherwise, .. } => self.tab_shapes(otherwise, side),
+                _ => {}
+            }
+            self.tab_shapes(&e.kids, side);
+        }
+    }
+
     fn block(&mut self, kids: &[Elem]) {
         let mark = self.locals.len();
         for k in kids {

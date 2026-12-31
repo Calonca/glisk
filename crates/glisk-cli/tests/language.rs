@@ -1437,3 +1437,59 @@ fn bold_and_code_wrap_at_their_own_width() {
     let words = "illicit little lilt ".repeat(6);
     assert!(lines(&format!("`{}`", words.trim())) > lines(words.trim()));
 }
+
+fn drawing(text: &str, data: &str) -> Result<Option<String>, String> {
+    let (src, wrapped) = glisk::tab::source(text);
+    let c = compile(&src).map_err(|ds| {
+        let d = ds.into_iter().next().unwrap();
+        let d = if wrapped { glisk::tab::unwrapped(d) } else { d };
+        format!("{}:{} {}", d.at.line, d.at.col, d.msg)
+    })?;
+    let icon = glisk::bind::tab(&c, &json(data).unwrap(), None);
+    icon.map(|n| glisk::tab::drawable(&n).map(|_| n.to_value().to_json())).transpose()
+}
+
+#[test]
+fn a_tab_has_an_icon_of_its_own() {
+    let src = "canvas 16 16 layer=\"tab\"\n  circle 8 8 6 color=(\"good\" if $state == \"done\" else \"accent\")\ntext $state\n";
+    // not part of the widget; bound to its data, and drawn before there is any
+    let shown = prepare(src, &json("{\"state\": \"done\"}").unwrap(), &Value::Null).map_err(|_| "bad").unwrap();
+    assert!(!shown.tree.to_value().to_json().contains("circle"));
+    assert!(drawing(src, "{\"state\": \"done\"}").unwrap().unwrap().contains("good"));
+    assert!(drawing(src, "{}").unwrap().unwrap().contains("accent"));
+    assert_eq!(drawing("text $a\n", "{}"), Ok(None));
+    assert!(first_error("state a = 0\ncanvas 16 16 layer=\"tab\"\n  circle 8 8 a\ntoggle a \"x\"\n").contains("is a state"));
+    assert!(first_error("column\n  canvas 16 16 layer=\"tab\"\n    circle 8 8 6\n").contains("not inside another element"));
+    assert!(first_error("canvas 40 20 layer=\"tab\"\n  circle 8 8 6\ntext \"a\"\n").contains("small square"));
+}
+
+#[test]
+fn a_drawing_given_to_a_tab() {
+    // shapes alone, or one or two letters or digits
+    assert!(drawing("rect 1 1 14 14 radius=3\nlabel 8 8 \"S\" align=\"center\"\n", "{}").unwrap().unwrap().contains("rect"));
+    for t in ["R", "7b", "é", "e\u{301}", "字", "{", "\"", "\\"] {
+        assert!(drawing(t, "{}").unwrap_or_else(|e| panic!("{t}: {e}")).unwrap().contains("label"), "{t}");
+    }
+    // a shape without a colour has none: the host's plain icon colour, beside one that has its own
+    let mixed = drawing("circle 8 8 6 hollow\ncircle 8 8 2 color=\"good\"\n", "{}").unwrap().unwrap();
+    assert_eq!(mixed.matches("color").count(), 1, "{mixed}");
+    assert!(!mixed.contains("accent"));
+    // what a tab cannot show says why, where it was written
+    assert!(drawing("circle 8 8 6\ncircle 8 8 0.2\n", "{}").unwrap_err().starts_with("2:1 too small for a tab"));
+    assert!(drawing("label 8 8 \"main\"\n", "{}").unwrap_err().contains("one or two characters"));
+    assert!(drawing("circle 40 8 3\n", "{}").unwrap_err().contains("outside the icon"));
+    assert!(drawing("picture \"a.png\" 0 0 16 16\n", "{}").unwrap_err().contains("not from a picture"));
+    assert!(drawing("for i in range(0)\n  circle 8 8 6\n", "{}").is_err());
+    // no picture characters: a fox, a person of three, a heart and a digit made pictures by a
+    // selector, a flag, a keycap, a skin tone, a letter in a box, a plain symbol
+    for t in ["\u{1F98A}", "\u{1F469}\u{200D}\u{1F4BB}", "\u{2764}\u{FE0F}", "1\u{FE0F}", "\u{1F1EE}\u{1F1F9}", "1\u{FE0F}\u{20E3}", "\u{1F44D}\u{1F3FD}", "\u{1F170}", "\u{2605}"] {
+        for d in [t.to_string(), format!("label 8 8 \"{t}\"\n"), format!("canvas 16 16 layer=\"tab\"\n  label 8 8 \"{t}\"\ntext \"a\"\n")] {
+            assert!(drawing(&d, "{}").unwrap_err().contains("picture character"), "{d}");
+        }
+        assert!(drawing("canvas 16 16 layer=\"tab\"\n  label 8 8 $t\n", &format!("{{\"t\": \"{t}\"}}")).unwrap_err().contains("picture character"));
+        assert!(errors(&format!("canvas 40 40\n  label 8 8 \"{t}\"\n")).is_empty());
+    }
+    for broken in ["", "circle", "circle 8", "nonsense here", "path \"Z\"", "label 8 8 \"", "canvas 16 16 layer=\"tab\"\n"] {
+        assert!(!matches!(drawing(broken, "{}"), Ok(Some(_))), "{broken}");
+    }
+}

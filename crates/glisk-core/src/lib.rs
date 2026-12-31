@@ -15,6 +15,7 @@ pub mod json;
 pub mod layout;
 pub mod md;
 pub mod syntax;
+pub mod tab;
 pub mod text;
 
 use bind::Node;

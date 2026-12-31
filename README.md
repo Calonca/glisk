@@ -101,6 +101,12 @@ parameters:
 
     herdr-app do tab.new "{\"mod\": \"glisk\", \"props\": {\"widget\": \"@diff\", \"params\": {\"dir\": \"$PWD\"}}}"
 
+A widget can say what its tab's icon looks like, for hosts that draw one (`glisk icon jobs.glisk
+jobs.json` prints it; [INTERFACE.md](INTERFACE.md#a-tabs-icon)):
+
+    canvas 16 16 layer="tab"
+      circle 8 8 7 color=("good" if len($jobs) == 0 else "accent")
+
 ## Widget library
 
     glisk list                     every widget: name, description, the data it takes
