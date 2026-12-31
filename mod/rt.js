@@ -2073,7 +2073,33 @@ function wholeBlocks(bs) {
     else if (b.kind === "table") out.push({ ...b, rows: [{ cells: b.cells, header: b.header }] });
     else out.push(b);
   }
+  for (const b of out) if (b.kind === "table") b.cols = tableCols(b.rows);
   return out;
+}
+// a table's columns, each {width, least} in pixels: as wide as its widest cell is drawn, and the
+// least it gives way to by wrapping (as md.rs `table_cols`)
+const COL_MOST = 480, COL_SHORT = 130, COL_LEAST = [80, 240];
+function tableCols(rows) {
+  const cols = [];
+  for (const r of rows)
+    r.cells.forEach((c, i) => {
+      let all = 0, word = 0, longest = 0;
+      for (const run of mdRuns(c))
+        for (const ch of run.text) {
+          // (code in a text is drawn a little wider than the layout has it)
+          const w = lettersWidth(ch, 13, !!run.mono, r.header || !!run.b) * (run.mono ? 1.06 : 1);
+          all += w;
+          word = ch === " " ? 0 : word + w;
+          longest = Math.max(longest, word);
+        }
+      const px = (w) => Math.ceil(w / 0.96) + 1;
+      const width = Math.min(px(all), COL_MOST);
+      const least = width <= COL_SHORT ? width : Math.min(width, Math.max(COL_LEAST[0], Math.min(COL_LEAST[1], px(longest))));
+      const col = (cols[i] ??= { width: 0, least: 0 });
+      col.width = Math.max(col.width, width);
+      col.least = Math.max(col.least, least);
+    });
+  return cols;
 }
 
 // A fence's info (a ``` line; one with more backticks in it is code in a paragraph).

@@ -1427,6 +1427,25 @@ fn markdown_is_a_column_of_its_blocks() {
 }
 
 #[test]
+fn a_markdown_table_is_as_wide_as_it_reads() {
+    // the table's width (its column's) in a room of `w`
+    let wide = |rows: &str, w: f64| {
+        let data = Value::obj(vec![("b", Value::s(rows))]);
+        let l = glisk::layout::layout(&prepare("markdown $b\n", &data, &Value::Null).unwrap().tree, w, 900.0);
+        l.boxes.iter().filter(|b| b.id.starts_with("column")).nth(1).unwrap().w
+    };
+    // a link counts by its label, marks not at all
+    let link = wide("| [the guide](https://example.org/a/very/long/address) | ~~old~~ |\n|---|---|\n", 900.0);
+    assert_eq!(link, wide("| the guide | old |\n|---|---|\n", 900.0));
+    assert!(link < 130.0, "{link}");
+    // long texts wrap to the room; what cannot fit is wider than it, and scrolls
+    let long = "covers were kept on until noon ".repeat(5);
+    let table = |n: usize| format!("|{}\n|{}\n", format!(" {long} |").repeat(n), "---|".repeat(n));
+    assert_eq!(wide(&table(4), 460.0), 460.0);
+    assert!(wide(&table(9), 460.0) > 460.0);
+}
+
+#[test]
 fn bold_and_code_wrap_at_their_own_width() {
     let lines = |t: &str| {
         let src = "list r in $rows\n  text r md white-space=\"normal\"\n";

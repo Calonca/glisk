@@ -64,6 +64,9 @@ jobs:
       - name: List room test
         run: node list-room-test.mjs
 
+      - name: Side scroll test
+        run: node side-scroll-test.mjs
+
       - name: Popover press test
         run: node popover-press-test.mjs
 

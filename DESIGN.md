@@ -586,7 +586,9 @@ list t, i in items
   to draw them another way.
 - **Notes (a Markdown file)**: `md_blocks($lines, true)`, a block a row: a code block as one
   block (`lines`) and a table as one (`rows`: `{cells, header}`, `align` per column from its
-  `|:--|:-:|--:|` line), each in its own `row overflow-x="auto"`, so a long line or a wide table scrolls
+  `|:--|:-:|--:|` line, and `cols`: each column's `{width, least}` in pixels, its widest cell as
+  drawn, at most 480, and what it can wrap down to, so a table fits its room when it can), each in
+  its own `row overflow-x="auto"`, so a long line or a table that cannot fit scrolls
   sideways alone (Shift+wheel, a sideways swipe, its bar) and the text around it stays. Not one
   `list … scroll-width=N` for the whole file: that pans every paragraph with the code. Links open
   from the rows (`on_click: set url = ev.url`, or `on_click: run open ev.url`). The whole widget, a source `lines` reading the
@@ -624,11 +626,11 @@ list t, i in items
                 text ln mono code=b.lang
         else if b.kind == "table"
           row overflow-x="auto"
-            column gap=2
+            column gap=4 flex=1 min-width=(sum(b.cols, it.least) + 16 * (len(b.cols) - 1)) max-width=(sum(b.cols, it.width) + 16 * (len(b.cols) - 1))
               for r in b.rows
-                row gap=0
-                  for c, ci in r.cells
-                    text c strong if r.header width=(max(b.rows, len(get(it.cells, ci))) * 7.2 + 16) text-align=("right" if get(b.align, ci) == "right" else "center" if get(b.align, ci) == "center" else "left")
+                row gap=16 align-items="start"
+                  for k, ci in b.cols
+                    text (get(r.cells, ci) ?? "") md white-space="normal" strong if r.header flex=(k.width / 10) min-width=(k.least) text-align=("right" if get(b.align, ci) == "right" else "center" if get(b.align, ci) == "center" else "left")
         else if b.kind == "rule"
           row height=1 background-color="border"
         else

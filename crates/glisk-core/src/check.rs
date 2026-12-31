@@ -1633,6 +1633,8 @@ impl Checker<'_> {
                         // `md_blocks(lines, true)`: a code block's lines, a table's rows
                         ("lines".into(), Ty::Made(Made::Texts)),
                         ("rows".into(), Ty::Made(Made::Of(Box::new(Ty::Rec(vec![("cells".into(), Ty::Made(Made::Texts)), ("header".into(), k(K::Bool))], None))))),
+                        // (a table's columns: their widths, and the least they give way to)
+                        ("cols".into(), Ty::Made(Made::Of(Box::new(Ty::Rec(vec![("width".into(), k(K::Num)), ("least".into(), k(K::Num))], None))))),
                     ],
                     None,
                 );
