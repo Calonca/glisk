@@ -64,7 +64,8 @@ canvas W H [pan]                shapes drawn in a W × H space, as wide as its p
                                 a double click fits. Its children: shapes, `for`, `if`. In a list's
                                 row: as tall as the row, 12 px a unit wide or `fill`;
                                 `canvas W layer="behind"`: under a `list` line, behind its rows,
-                                `y` counting rows; `zoom=z`, `fill`, `on_draw`: see below
+                                `y` counting rows; `zoom=z`, `fill`, `on_draw`: see below;
+                                `canvas 16 16 layer="tab"`: the icon of the widget's tab (see INTERFACE.md)
   rect x y w h [radius=N]       shapes: filled in a meaning colour (accent by default), or
   circle x y r                  `hollow` (stroked, `stroke=N`); `line` is stroked. A click
   line x1 y1 x2 y2              (`on_click:`) goes to the top shape with one under the pointer.

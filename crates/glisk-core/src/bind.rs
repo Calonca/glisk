@@ -605,6 +605,24 @@ pub fn states(c: &Checked, given: &Value) -> BTreeMap<String, Value> {
     out
 }
 
+/// The icon of the widget's tab (`canvas 16 16 layer="tab"`), bound: a `canvas` node with its
+/// shapes. None when the widget has none. Data still missing reads as empty, as in [`bind`], so a
+/// tab has its icon before its widget was ever opened.
+pub fn tab(c: &Checked, data: &Value, now: Option<f64>) -> Option<Node> {
+    let e = c.widget.tab.as_ref()?;
+    let states = states(c, &Value::Null);
+    let mut b = Binder { data, states: &states, now, full: false, width: None, height: None, keys: Vec::new(), timers: Vec::new(), whens: Vec::new(), locals: Vec::new(), loops: Vec::new(), its: std::cell::RefCell::new(Vec::new()), sels: Vec::new(), sel_names: Vec::new(), fns: &c.widget.fns };
+    for e in &c.widget.root {
+        if let Kind::Let { name, value } = &e.kind {
+            let v = b.eval(value);
+            b.locals.push((name.clone(), v, None));
+        }
+    }
+    let mut kids = Vec::new();
+    b.elem(e, &mut kids);
+    kids.pop()
+}
+
 /// Binds the widget. The data should have passed `check::validate`; anything missing reads as
 /// empty instead of failing, so a target always gets a tree.
 /// `now` (unix seconds) is the host's clock, for `when`; without it `when` gives a UTC date.

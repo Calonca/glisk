@@ -989,6 +989,8 @@ pub struct Props {
     pub in_row: bool,
     /// `canvas width W rows`: drawn behind a list's rows, `y` counted in rows.
     pub rows: bool,
+    /// `canvas W H layer="tab"`: the icon of the tab that shows the widget.
+    pub tab: bool,
     /// A list's `rows` canvases, lifted out of its row template after parsing.
     pub behind: Vec<Elem>,
     /// `image … pan zoom z` (and `canvas … pan zoom z`): a number state the host keeps to the zoom
@@ -1196,6 +1198,9 @@ pub struct Widget {
     /// without running the widget's commands: a clock, a stopwatch, a countdown.
     pub tick: Option<f64>,
     pub root: Vec<Elem>,
+    /// `canvas 16 16 layer="tab"`: the icon of the tab that shows the widget, lifted out of `root`
+    /// (hosts that draw no tabs never see it).
+    pub tab: Option<Elem>,
 }
 
 /// Which properties each element takes.
@@ -1294,6 +1299,13 @@ pub fn parse(src: &str) -> Result<Widget, Vec<Diag>> {
         return parse_one(own_source(src));
     }
     let mut w = parse_parts(src)?;
+    let (tabs, root): (Vec<Elem>, Vec<Elem>) = std::mem::take(&mut w.root).into_iter().partition(|e| matches!(e.kind, Kind::Canvas) && e.props.tab);
+    w.root = root;
+    let mut tabs = tabs.into_iter();
+    w.tab = tabs.next();
+    if let Some(second) = tabs.next() {
+        return Err(vec![Diag::new(second.at, "a widget has one tab icon: this is a second `layer=\"tab\"`")]);
+    }
     mark_rows(&mut w.root, false);
     Ok(w)
 }
@@ -1377,7 +1389,8 @@ fn parse_parts(src: &str) -> Result<Widget, Vec<Diag>> {
         for mut e in elems {
             if let Kind::Use(name) = &e.kind {
                 if let Some((_, p)) = found.iter().find(|f| &f.0 == name) {
-                    out.extend(p.root.iter().cloned());
+                    // (a part's tab icon is for the part shown alone)
+                    out.extend(p.root.iter().filter(|e| !e.props.tab).cloned());
                 }
                 continue;
             }
@@ -1560,7 +1573,7 @@ fn parse_one(src: &str) -> Result<Widget, Vec<Diag>> {
         p.diags.push(Diag::new(Span { line: 1, col: 1 }, "the widget is empty: write at least one element, as in `text $title`"));
     }
     if p.diags.is_empty() {
-        Ok(Widget { about: about.join(" ").trim().to_string(), states, fns, tick, root })
+        Ok(Widget { about: about.join(" ").trim().to_string(), states, fns, tick, root, tab: None })
     } else {
         p.diags.sort_by_key(|d| d.at);
         p.diags.dedup();
@@ -3091,14 +3104,15 @@ fn glisk_attr(t: &mut Toks, name: &str, head: &str, p: &mut Props) -> Result<boo
             let v = t.unary()?;
             match (name, lit_of(&v)) {
                 ("kind", Some(k @ ("line" | "bars"))) if p.kind_line.is_none() => p.kind_line = Some(k == "line"),
-                ("layer", Some("behind")) if !p.rows => p.rows = true,
+                ("layer", Some("behind")) if !p.rows && !p.tab => p.rows = true,
+                ("layer", Some("tab")) if !p.rows && !p.tab => p.tab = true,
                 ("align", Some("center")) if !p.center.written() => p.center = Word::Yes,
                 ("align", None) if !p.center.written() => match &v.kind {
                     ExprKind::Cond(yes, c, no) if lit_of(yes) == Some("center") && lit_of(no) == Some("left") => p.center = Word::If((**c).clone()),
                     _ => return Err(Diag::new(at, "`align=` is \"center\" (or `(\"center\" if c else \"left\")`)")),
                 },
                 ("kind", _) if p.kind_line.is_none() => return Err(Diag::new(at, "`kind=` is \"bars\" or \"line\"")),
-                ("layer", _) if !p.rows => return Err(Diag::new(at, "`layer=` is \"behind\": drawn behind its list's rows")),
+                ("layer", _) if !p.rows && !p.tab => return Err(Diag::new(at, "`layer=` is \"behind\" (drawn behind its list's rows) or \"tab\" (the icon of the widget's tab)")),
                 ("align", _) => return Err(Diag::new(at, "`align=` is \"center\" (or `(\"center\" if c else \"left\")`)")),
                 _ => return Err(twice()),
             }
